@@ -142,7 +142,10 @@ pub struct FakeJob {
 
 impl FakeJob {
     fn is_finished(&self) -> bool {
-        matches!(self.state, JobState::Canceled | JobState::Aborted | JobState::Completed)
+        matches!(
+            self.state,
+            JobState::Canceled | JobState::Aborted | JobState::Completed
+        )
     }
 }
 
@@ -197,7 +200,9 @@ impl FakePrinter {
     ///
     /// If it can't bind a port.
     pub async fn start_on(ip: IpAddr, config: Config) -> Self {
-        Self::start_at(SocketAddr::new(ip, 0), config).await.expect("bind fake printer")
+        Self::start_at(SocketAddr::new(ip, 0), config)
+            .await
+            .expect("bind fake printer")
     }
 
     /// Start on `addr`, answering as `config` says.
@@ -207,12 +212,17 @@ impl FakePrinter {
     /// If `addr` can't be bound, e.g. because the port is in use.
     pub async fn start_at(addr: SocketAddr, config: Config) -> std::io::Result<Self> {
         let fake = Arc::new(Fake {
-            shared: Mutex::new(Shared { config, ..Shared::default() }),
+            shared: Mutex::new(Shared {
+                config,
+                ..Shared::default()
+            }),
             event_count: watch::channel(0).0,
         });
         let listener = tokio::net::TcpListener::bind(addr).await?;
         let addr = listener.local_addr()?;
-        let app = axum::Router::new().fallback(handle).with_state(fake.clone());
+        let app = axum::Router::new()
+            .fallback(handle)
+            .with_state(fake.clone());
         let task = tokio::spawn(async move {
             axum::serve(listener, app).await.unwrap();
         });
@@ -249,7 +259,10 @@ impl FakePrinter {
 
     /// The Print-Job requests received so far, oldest first.
     pub fn print_jobs(&self) -> Vec<Received> {
-        self.received().into_iter().filter(Received::is_print_job).collect()
+        self.received()
+            .into_iter()
+            .filter(Received::is_print_job)
+            .collect()
     }
 
     /// Every job the printer knows, in queue order.
@@ -283,7 +296,11 @@ impl FakePrinter {
 
     /// Returns whether the job has finished.
     fn change_job(shared: &mut Shared, id: i32, state: JobState) -> bool {
-        let job = shared.jobs.iter_mut().find(|job| job.id == id).expect("no such job");
+        let job = shared
+            .jobs
+            .iter_mut()
+            .find(|job| job.id == id)
+            .expect("no such job");
         job.state = state;
         job.is_finished()
     }
@@ -291,7 +308,12 @@ impl FakePrinter {
     /// Forget job `id`, as printers that keep little history do, so that
     /// Get-Job-Attributes no longer finds it.
     pub fn forget_job(&self, id: i32) {
-        self.fake.shared.lock().unwrap().jobs.retain(|job| job.id != id);
+        self.fake
+            .shared
+            .lock()
+            .unwrap()
+            .jobs
+            .retain(|job| job.id != id);
     }
 
     /// The ids of the event subscriptions currently open.
@@ -306,7 +328,10 @@ impl FakePrinter {
 
     /// How many requests of IPP operation `operation` have been received.
     pub fn count(&self, operation: u16) -> usize {
-        self.received().iter().filter(|request| request.operation as u16 == operation).count()
+        self.received()
+            .iter()
+            .filter(|request| request.operation as u16 == operation)
+            .count()
     }
 }
 
@@ -317,8 +342,15 @@ impl Drop for FakePrinter {
 }
 
 async fn handle(State(fake): State<Arc<Fake>>, body: Bytes) -> Response {
-    let operation = body.get(2..4).map(|code| u16::from_be_bytes([code[0], code[1]]));
-    if let Some(operation @ (events::CREATE_PRINTER_SUBSCRIPTIONS | events::CANCEL_SUBSCRIPTION | events::GET_NOTIFICATIONS)) = operation {
+    let operation = body
+        .get(2..4)
+        .map(|code| u16::from_be_bytes([code[0], code[1]]));
+    if let Some(
+        operation @ (events::CREATE_PRINTER_SUBSCRIPTIONS
+        | events::CANCEL_SUBSCRIPTION
+        | events::GET_NOTIFICATIONS),
+    ) = operation
+    {
         return handle_subscription(&fake, operation, &body).await;
     }
 
@@ -332,7 +364,11 @@ async fn handle(State(fake): State<Arc<Fake>>, body: Bytes) -> Response {
     request.into_payload().read_to_end(&mut document).unwrap();
 
     let mut shared = fake.shared.lock().unwrap();
-    shared.received.push(Received { operation: header.operation_or_status, attributes: attributes.clone(), document });
+    shared.received.push(Received {
+        operation: header.operation_or_status,
+        attributes: attributes.clone(),
+        document,
+    });
     let config = shared.config.clone();
     if !config.online {
         return (HttpStatus::SERVICE_UNAVAILABLE, "offline").into_response();
@@ -340,7 +376,10 @@ async fn handle(State(fake): State<Arc<Fake>>, body: Bytes) -> Response {
 
     let operation = header.operation_or_status;
     let operation_attr = |name: &str| {
-        attributes.first_of(DelimiterTag::OperationAttributes).and_then(|group| group.get(name)).map(|attr| attr.value().clone())
+        attributes
+            .first_of(DelimiterTag::OperationAttributes)
+            .and_then(|group| group.get(name))
+            .map(|attr| attr.value().clone())
     };
     let status = if operation == Operation::PrintJob as i16 {
         config.print_status
@@ -349,9 +388,13 @@ async fn handle(State(fake): State<Arc<Fake>>, body: Bytes) -> Response {
     } else {
         StatusCode::SuccessfulOk
     };
-    let mut response = IppRequestResponse::new_response(header.version, status, header.request_id).unwrap();
+    let mut response =
+        IppRequestResponse::new_response(header.version, status, header.request_id).unwrap();
     if let Some(message) = config.status_message {
-        response.attributes_mut().add(DelimiterTag::OperationAttributes, attr("status-message", text(message)));
+        response.attributes_mut().add(
+            DelimiterTag::OperationAttributes,
+            attr("status-message", text(message)),
+        );
     }
 
     if operation == Operation::PrintJob as i16 {
@@ -359,23 +402,35 @@ async fn handle(State(fake): State<Arc<Fake>>, body: Bytes) -> Response {
             print_job(&fake, &mut shared, &mut response);
         }
     } else if operation == Operation::GetJobs as i16 {
-        let completed = operation_attr("which-jobs").is_some_and(|which| which.to_string() == "completed");
-        for job in shared.jobs.iter().filter(|job| job.is_finished() == completed) {
+        let completed =
+            operation_attr("which-jobs").is_some_and(|which| which.to_string() == "completed");
+        for job in shared
+            .jobs
+            .iter()
+            .filter(|job| job.is_finished() == completed)
+        {
             response.attributes_mut().groups_mut().push(job_group(job));
         }
     } else if operation == Operation::GetJobAttributes as i16 {
         let id = operation_attr("job-id").and_then(|id| id.as_integer().copied());
         match shared.jobs.iter().find(|job| Some(job.id) == id) {
             Some(job) => response.attributes_mut().groups_mut().push(job_group(job)),
-            None => response.header_mut().operation_or_status = StatusCode::ClientErrorNotFound as i16,
+            None => {
+                response.header_mut().operation_or_status = StatusCode::ClientErrorNotFound as i16
+            }
         }
     } else if operation == Operation::GetPrinterAttributes as i16 {
         printer_attributes(&config, &shared.jobs, &mut response);
     } else {
-        response.header_mut().operation_or_status = StatusCode::ServerErrorOperationNotSupported as i16;
+        response.header_mut().operation_or_status =
+            StatusCode::ServerErrorOperationNotSupported as i16;
     }
 
-    ([(header::CONTENT_TYPE, "application/ipp")], response.to_bytes()).into_response()
+    (
+        [(header::CONTENT_TYPE, "application/ipp")],
+        response.to_bytes(),
+    )
+        .into_response()
 }
 
 fn print_job(fake: &Fake, shared: &mut Shared, response: &mut IppRequestResponse) {
@@ -384,15 +439,27 @@ fn print_job(fake: &Fake, shared: &mut Shared, response: &mut IppRequestResponse
     if let Some(first) = config.job_id {
         let id = first + shared.jobs_created;
         shared.jobs_created += 1;
-        shared.jobs.push(FakeJob { id, state: JobState::Pending });
+        shared.jobs.push(FakeJob {
+            id,
+            state: JobState::Pending,
+        });
         fake.raise(shared, "job-created");
-        attrs.add(DelimiterTag::JobAttributes, attr("job-id", IppValue::Integer(id)));
+        attrs.add(
+            DelimiterTag::JobAttributes,
+            attr("job-id", IppValue::Integer(id)),
+        );
     }
     if let Some(state) = config.job_state {
         attrs.add(DelimiterTag::JobAttributes, attr("job-state", state));
     }
     if !config.job_state_reasons.is_empty() {
-        attrs.add(DelimiterTag::JobAttributes, attr("job-state-reasons", array(&config.job_state_reasons, keyword)));
+        attrs.add(
+            DelimiterTag::JobAttributes,
+            attr(
+                "job-state-reasons",
+                array(&config.job_state_reasons, keyword),
+            ),
+        );
     }
 }
 
@@ -409,9 +476,18 @@ fn job_group(job: &FakeJob) -> IppAttributeGroup {
 fn printer_attributes(config: &Config, jobs: &[FakeJob], response: &mut IppRequestResponse) {
     let printer = DelimiterTag::PrinterAttributes;
     let attrs = response.attributes_mut();
-    attrs.add(printer, attr("document-format-supported", array(&config.formats, mime)));
+    attrs.add(
+        printer,
+        attr("document-format-supported", array(&config.formats, mime)),
+    );
     if let Some(name) = config.printer_name {
-        attrs.add(printer, attr("printer-name", IppValue::NameWithoutLanguage(BoundedString::new(name).unwrap())));
+        attrs.add(
+            printer,
+            attr(
+                "printer-name",
+                IppValue::NameWithoutLanguage(BoundedString::new(name).unwrap()),
+            ),
+        );
     }
     if let Some(info) = config.printer_info {
         attrs.add(printer, attr("printer-info", text(info)));
@@ -423,24 +499,56 @@ fn printer_attributes(config: &Config, jobs: &[FakeJob], response: &mut IppReque
         let resolutions = config
             .raster_resolutions
             .iter()
-            .map(|&dpi| IppValue::Resolution { cross_feed: dpi, feed: dpi, units: 3 })
+            .map(|&dpi| IppValue::Resolution {
+                cross_feed: dpi,
+                feed: dpi,
+                units: 3,
+            })
             .collect();
-        attrs.add(printer, attr("pwg-raster-document-resolution-supported", IppValue::Array(resolutions)));
+        attrs.add(
+            printer,
+            attr(
+                "pwg-raster-document-resolution-supported",
+                IppValue::Array(resolutions),
+            ),
+        );
     }
     if !config.raster_types.is_empty() {
-        attrs.add(printer, attr("pwg-raster-document-type-supported", array(&config.raster_types, keyword)));
+        attrs.add(
+            printer,
+            attr(
+                "pwg-raster-document-type-supported",
+                array(&config.raster_types, keyword),
+            ),
+        );
     }
 
-    attrs.add(printer, attr("printer-state", IppValue::Enum(config.printer_state as i32)));
-    let reasons = if config.printer_state_reasons.is_empty() { vec!["none"] } else { config.printer_state_reasons.clone() };
-    attrs.add(printer, attr("printer-state-reasons", array(&reasons, keyword)));
+    attrs.add(
+        printer,
+        attr("printer-state", IppValue::Enum(config.printer_state as i32)),
+    );
+    let reasons = if config.printer_state_reasons.is_empty() {
+        vec!["none"]
+    } else {
+        config.printer_state_reasons.clone()
+    };
+    attrs.add(
+        printer,
+        attr("printer-state-reasons", array(&reasons, keyword)),
+    );
     if let Some(message) = config.printer_state_message {
         attrs.add(printer, attr("printer-state-message", text(message)));
     }
     let queued = jobs.iter().filter(|job| !job.is_finished()).count();
-    attrs.add(printer, attr("queued-job-count", IppValue::Integer(queued as i32)));
+    attrs.add(
+        printer,
+        attr("queued-job-count", IppValue::Integer(queued as i32)),
+    );
     if config.notifications {
-        attrs.add(printer, attr("notify-pull-method-supported", keyword("ippget")));
+        attrs.add(
+            printer,
+            attr("notify-pull-method-supported", keyword("ippget")),
+        );
     }
 }
 
@@ -451,18 +559,28 @@ async fn handle_subscription(fake: &Fake, operation: u16, body: &[u8]) -> Respon
         return (HttpStatus::BAD_REQUEST, "malformed IPP request").into_response();
     };
     let operation_attr = |name: &str| {
-        request.groups_of(events::OPERATION_ATTRIBUTES).find_map(|group| group.first(name)).and_then(Value::as_integer)
+        request
+            .groups_of(events::OPERATION_ATTRIBUTES)
+            .find_map(|group| group.first(name))
+            .and_then(Value::as_integer)
     };
     let config = {
         let mut shared = fake.shared.lock().unwrap();
-        shared.received.push(Received { operation: operation as i16, attributes: IppAttributes::new(), document: Vec::new() });
+        shared.received.push(Received {
+            operation: operation as i16,
+            attributes: IppAttributes::new(),
+            document: Vec::new(),
+        });
         shared.config.clone()
     };
     if !config.online {
         return (HttpStatus::SERVICE_UNAVAILABLE, "offline").into_response();
     }
     if !config.notifications {
-        return ipp_response(Message::response(events::SERVER_ERROR_OPERATION_NOT_SUPPORTED, request.request_id));
+        return ipp_response(Message::response(
+            events::SERVER_ERROR_OPERATION_NOT_SUPPORTED,
+            request.request_id,
+        ));
     }
 
     let response = match operation {
@@ -472,17 +590,27 @@ async fn handle_subscription(fake: &Fake, operation: u16, body: &[u8]) -> Respon
             let id = shared.subscriptions_created;
             shared.subscriptions.push(id);
             let mut response = Message::response(0, request.request_id);
-            response.add(events::SUBSCRIPTION_ATTRIBUTES, "notify-subscription-id", vec![Value::integer(id)]);
+            response.add(
+                events::SUBSCRIPTION_ATTRIBUTES,
+                "notify-subscription-id",
+                vec![Value::integer(id)],
+            );
             response
         }
         events::CANCEL_SUBSCRIPTION => {
             let id = operation_attr("notify-subscription-id");
-            fake.shared.lock().unwrap().subscriptions.retain(|subscription| Some(*subscription) != id);
+            fake.shared
+                .lock()
+                .unwrap()
+                .subscriptions
+                .retain(|subscription| Some(*subscription) != id);
             Message::response(0, request.request_id)
         }
         _ => {
             let id = operation_attr("notify-subscription-ids");
-            let first = operation_attr("notify-sequence-numbers").unwrap_or(1).max(1) as usize;
+            let first = operation_attr("notify-sequence-numbers")
+                .unwrap_or(1)
+                .max(1) as usize;
             let wait = request
                 .groups_of(events::OPERATION_ATTRIBUTES)
                 .find_map(|group| group.first("notify-wait"))
@@ -494,7 +622,14 @@ async fn handle_subscription(fake: &Fake, operation: u16, body: &[u8]) -> Respon
     ipp_response(response)
 }
 
-async fn notifications(fake: &Fake, id: Option<i32>, first: usize, wait: bool, config: &Config, request_id: i32) -> Message {
+async fn notifications(
+    fake: &Fake,
+    id: Option<i32>,
+    first: usize,
+    wait: bool,
+    config: &Config,
+    request_id: i32,
+) -> Message {
     let mut event_count = fake.event_count.subscribe();
     let mut waited = !wait;
     let mut woken = false;
@@ -502,8 +637,13 @@ async fn notifications(fake: &Fake, id: Option<i32>, first: usize, wait: bool, c
         let (known, pending) = {
             let shared = fake.shared.lock().unwrap();
             let known = id.is_some_and(|id| shared.subscriptions.contains(&id));
-            let pending: Vec<(usize, &'static str)> =
-                shared.events.iter().enumerate().map(|(index, event)| (index + 1, *event)).filter(|(sequence, _)| *sequence >= first).collect();
+            let pending: Vec<(usize, &'static str)> = shared
+                .events
+                .iter()
+                .enumerate()
+                .map(|(index, event)| (index + 1, *event))
+                .filter(|(sequence, _)| *sequence >= first)
+                .collect();
             (known, pending)
         };
         if !known {
@@ -514,22 +654,44 @@ async fn notifications(fake: &Fake, id: Option<i32>, first: usize, wait: bool, c
         }
         if !pending.is_empty() || waited {
             let mut response = Message::response(0, request_id);
-            response.add(events::OPERATION_ATTRIBUTES, "notify-get-interval", vec![Value::integer(30)]);
+            response.add(
+                events::OPERATION_ATTRIBUTES,
+                "notify-get-interval",
+                vec![Value::integer(30)],
+            );
             for (sequence, event) in pending {
                 response.start_group(events::EVENT_NOTIFICATION_ATTRIBUTES);
-                response.add(events::EVENT_NOTIFICATION_ATTRIBUTES, "notify-subscription-id", vec![Value::integer(id.unwrap_or_default())]);
-                response.add(events::EVENT_NOTIFICATION_ATTRIBUTES, "notify-sequence-number", vec![Value::integer(sequence as i32)]);
-                response.add(events::EVENT_NOTIFICATION_ATTRIBUTES, "notify-subscribed-event", vec![Value::keyword(event)]);
+                response.add(
+                    events::EVENT_NOTIFICATION_ATTRIBUTES,
+                    "notify-subscription-id",
+                    vec![Value::integer(id.unwrap_or_default())],
+                );
+                response.add(
+                    events::EVENT_NOTIFICATION_ATTRIBUTES,
+                    "notify-sequence-number",
+                    vec![Value::integer(sequence as i32)],
+                );
+                response.add(
+                    events::EVENT_NOTIFICATION_ATTRIBUTES,
+                    "notify-subscribed-event",
+                    vec![Value::keyword(event)],
+                );
             }
             return response;
         }
-        woken = tokio::time::timeout(config.notify_wait, event_count.changed()).await.is_ok();
+        woken = tokio::time::timeout(config.notify_wait, event_count.changed())
+            .await
+            .is_ok();
         waited = true;
     }
 }
 
 fn ipp_response(message: Message) -> Response {
-    ([(header::CONTENT_TYPE, "application/ipp")], message.encode()).into_response()
+    (
+        [(header::CONTENT_TYPE, "application/ipp")],
+        message.encode(),
+    )
+        .into_response()
 }
 
 fn attr(name: &str, value: IppValue) -> IppAttribute {
@@ -560,10 +722,15 @@ fn array(values: &[&str], make: fn(&str) -> IppValue) -> IppValue {
 /// square near the bottom-left corner on a white background.
 pub fn pdf(pages: &[(f32, f32)]) -> Vec<u8> {
     let page_count = pages.len();
-    let kids: Vec<String> = (0..page_count).map(|i| format!("{} 0 R", 3 + 2 * i)).collect();
+    let kids: Vec<String> = (0..page_count)
+        .map(|i| format!("{} 0 R", 3 + 2 * i))
+        .collect();
     let mut objects = vec![
         "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
-        format!("<< /Type /Pages /Kids [{}] /Count {page_count} >>", kids.join(" ")),
+        format!(
+            "<< /Type /Pages /Kids [{}] /Count {page_count} >>",
+            kids.join(" ")
+        ),
     ];
     for (i, (width, height)) in pages.iter().enumerate() {
         let content = "1 0 0 rg 10 10 20 20 re f";
@@ -571,7 +738,10 @@ pub fn pdf(pages: &[(f32, f32)]) -> Vec<u8> {
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] /Contents {} 0 R >>",
             4 + 2 * i
         ));
-        objects.push(format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()));
+        objects.push(format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        ));
     }
 
     let mut out = b"%PDF-1.4\n".to_vec();
@@ -581,12 +751,18 @@ pub fn pdf(pages: &[(f32, f32)]) -> Vec<u8> {
         out.extend_from_slice(format!("{} 0 obj\n{object}\nendobj\n", i + 1).as_bytes());
     }
     let xref = out.len();
-    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes());
+    out.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+    );
     for offset in offsets {
         out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
     }
     out.extend_from_slice(
-        format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objects.len() + 1).as_bytes(),
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
     );
     out
 }
@@ -610,7 +786,10 @@ pub const A4: (f32, f32) = (595.0, 842.0);
 /// Log everything, to the test harness's captured output, so that logging
 /// statements in the code under test run (and count towards coverage).
 pub fn init_tracing() {
-    let _ = tracing_subscriber::fmt().with_env_filter("inkdrop_core=trace").with_test_writer().try_init();
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter("inkdrop_core=trace")
+        .with_test_writer()
+        .try_init();
 }
 
 /// A fresh directory under the system temp dir, removed when dropped.
@@ -626,7 +805,8 @@ impl TempDir {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let unique = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("inkdrop-{label}-{}-{unique}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("inkdrop-{label}-{}-{unique}", std::process::id()));
         std::fs::create_dir_all(&path).unwrap();
         TempDir(path)
     }

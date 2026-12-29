@@ -94,11 +94,21 @@ pub fn encode(pages: &[RenderedPage], dpi: u32, color: ColorMode) -> Bytes {
                     .as_chunks::<3>()
                     .0
                     .iter()
-                    .map(|rgb| ((u32::from(rgb[0]) * 299 + u32::from(rgb[1]) * 587 + u32::from(rgb[2]) * 114) / 1000) as u8)
+                    .map(|rgb| {
+                        ((u32::from(rgb[0]) * 299
+                            + u32::from(rgb[1]) * 587
+                            + u32::from(rgb[2]) * 114)
+                            / 1000) as u8
+                    })
                     .collect(),
             ),
         };
-        compress_page(&mut out, &pixels, page.width_px as usize, color.components() as usize);
+        compress_page(
+            &mut out,
+            &pixels,
+            page.width_px as usize,
+            color.components() as usize,
+        );
     }
 
     out.freeze()
@@ -175,9 +185,17 @@ fn page_size_name(page: &RenderedPage) -> &'static str {
 }
 
 /// Fields not set here are reserved by PWG 5102.4 and must be zero.
-fn page_header(page: &RenderedPage, dpi: u32, color: ColorMode, total_pages: u32) -> [u8; HEADER_LEN] {
+fn page_header(
+    page: &RenderedPage,
+    dpi: u32,
+    color: ColorMode,
+    total_pages: u32,
+) -> [u8; HEADER_LEN] {
     let mut header = [0u8; HEADER_LEN];
-    let mut w = Writer { buf: &mut header, pos: 0 };
+    let mut w = Writer {
+        buf: &mut header,
+        pos: 0,
+    };
 
     w.str(b"PwgRaster"); // MediaClass: always "PwgRaster"
     w.skip(64); // MediaColor
@@ -269,9 +287,16 @@ mod tests {
         while line.len() < width * bpp {
             let ch = data[0] as usize;
             *data = &data[1..];
-            let (count, bytes) = if ch & 0x80 != 0 { (257 - ch, (257 - ch) * bpp) } else { (ch + 1, bpp) };
+            let (count, bytes) = if ch & 0x80 != 0 {
+                (257 - ch, (257 - ch) * bpp)
+            } else {
+                (ch + 1, bpp)
+            };
             assert!(ch != 0x80, "encoder never emits clear-to-end-of-line");
-            assert!(line.len() + count * bpp <= width * bpp, "run overflows line");
+            assert!(
+                line.len() + count * bpp <= width * bpp,
+                "run overflows line"
+            );
             let fragment = &data[..bytes];
             *data = &data[bytes..];
             if bytes == bpp {
@@ -302,7 +327,15 @@ mod tests {
         roundtrip(&[255; 1000], 1);
         roundtrip(&(0..=255).cycle().take(1000).collect::<Vec<u8>>(), 1);
         roundtrip(&[1, 2, 3, 1, 2, 3, 9, 9, 9, 4, 5, 6], 3);
-        let mixed: Vec<u8> = (0..3000u32).map(|i| if i % 700 < 300 { 255 } else { (i * 7 % 251) as u8 }).collect();
+        let mixed: Vec<u8> = (0..3000u32)
+            .map(|i| {
+                if i % 700 < 300 {
+                    255
+                } else {
+                    (i * 7 % 251) as u8
+                }
+            })
+            .collect();
         roundtrip(&mixed, 3);
     }
 
@@ -316,7 +349,13 @@ mod tests {
 
     #[test]
     fn header_is_pwg_raster() {
-        let page = RenderedPage { width_px: 1240, height_px: 1754, width_pts: 595.0, height_pts: 842.0, rgb: Vec::new() };
+        let page = RenderedPage {
+            width_px: 1240,
+            height_px: 1754,
+            width_pts: 595.0,
+            height_pts: 842.0,
+            rgb: Vec::new(),
+        };
         let header = page_header(&page, 150, ColorMode::Srgb8, 1);
         assert_eq!(&header[..10], b"PwgRaster\0");
         assert_eq!(&header[1732..1748], b"iso_a4_210x297mm");
@@ -327,12 +366,26 @@ mod tests {
     }
 
     fn page(width_px: u32, height_px: u32, rgb: Vec<u8>) -> RenderedPage {
-        RenderedPage { width_px, height_px, width_pts: 612.0, height_pts: 792.0, rgb }
+        RenderedPage {
+            width_px,
+            height_px,
+            width_pts: 612.0,
+            height_pts: 792.0,
+            rgb,
+        }
     }
 
     #[test]
     fn matching_labels_follow_supported_order_ignoring_case() {
-        let labels = matching_labels(["IMAGE/PWG-RASTER", "text/plain", "application/pdf", "image/urf"].into_iter());
+        let labels = matching_labels(
+            [
+                "IMAGE/PWG-RASTER",
+                "text/plain",
+                "application/pdf",
+                "image/urf",
+            ]
+            .into_iter(),
+        );
         assert_eq!(labels, ["PDF", "URF", "PWG-Raster"]);
         assert!(matching_labels(["image/jpeg"].into_iter()).is_empty());
         assert!(matching_labels(std::iter::empty()).is_empty());
@@ -340,7 +393,13 @@ mod tests {
 
     #[test]
     fn header_fields_sit_at_their_pwg_offsets() {
-        let page = RenderedPage { width_px: 1700, height_px: 2200, width_pts: 612.4, height_pts: 791.6, rgb: Vec::new() };
+        let page = RenderedPage {
+            width_px: 1700,
+            height_px: 2200,
+            width_pts: 612.4,
+            height_pts: 791.6,
+            rgb: Vec::new(),
+        };
 
         let header = page_header(&page, 200, ColorMode::Srgb8, 3);
         assert_eq!(be_u32(&header, 276), 200, "HWResolution[0]");
@@ -372,7 +431,13 @@ mod tests {
     #[test]
     fn page_size_names_allow_a_little_slack() {
         let named = |width_pts, height_pts| {
-            page_size_name(&RenderedPage { width_px: 1, height_px: 1, width_pts, height_pts, rgb: Vec::new() })
+            page_size_name(&RenderedPage {
+                width_px: 1,
+                height_px: 1,
+                width_pts,
+                height_pts,
+                rgb: Vec::new(),
+            })
         };
         assert_eq!(named(595.0, 842.0), "iso_a4_210x297mm");
         assert_eq!(named(596.9, 840.1), "iso_a4_210x297mm");

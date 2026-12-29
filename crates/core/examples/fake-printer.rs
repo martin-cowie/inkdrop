@@ -74,7 +74,11 @@ struct Auto {
 #[tokio::main]
 async fn main() -> ExitCode {
     let args = Args::parse();
-    let base = if args.raster { Config::raster_only(300, &["srgb_8", "sgray_8"]) } else { Config::default() };
+    let base = if args.raster {
+        Config::raster_only(300, &["srgb_8", "sgray_8"])
+    } else {
+        Config::default()
+    };
     let config = Config {
         printer_info: Some(leak(&args.name)),
         model: Some("inkdrop fake printer"),
@@ -92,10 +96,17 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let auto = Arc::new(Mutex::new(Auto { enabled: true, per_job: Duration::from_secs(args.speed), printing: None }));
+    let auto = Arc::new(Mutex::new(Auto {
+        enabled: true,
+        per_job: Duration::from_secs(args.speed),
+        printing: None,
+    }));
 
     println!("{} is listening at {}", args.name, printer.uri());
-    println!("Run inkdrop with:  INKDROP_PRINTERS={} cargo run", printer.uri());
+    println!(
+        "Run inkdrop with:  INKDROP_PRINTERS={} cargo run",
+        printer.uri()
+    );
     println!("Type `help` for commands.\n");
 
     tokio::spawn(run_queue(printer.clone(), auto.clone()));
@@ -132,7 +143,9 @@ fn run_command(printer: &FakePrinter, auto: &Mutex<Auto>, words: &[&str]) -> Str
             "Printer started.".to_owned()
         }
         ["reasons", reasons @ ..] => {
-            printer.configure(|c| c.printer_state_reasons = reasons.iter().map(|reason| leak(reason)).collect());
+            printer.configure(|c| {
+                c.printer_state_reasons = reasons.iter().map(|reason| leak(reason)).collect()
+            });
             "Reasons set.".to_owned()
         }
         ["message"] => {
@@ -144,7 +157,10 @@ fn run_command(printer: &FakePrinter, auto: &Mutex<Auto>, words: &[&str]) -> Str
             printer.configure(|c| c.printer_state_message = Some(leak(&text)));
             "Message set.".to_owned()
         }
-        [command @ ("hold" | "release" | "cancel" | "abort" | "complete" | "forget"), id] => {
+        [
+            command @ ("hold" | "release" | "cancel" | "abort" | "complete" | "forget"),
+            id,
+        ] => {
             let Ok(id) = id.parse::<i32>() else {
                 return format!("Not a job id: {id}");
             };
@@ -176,7 +192,10 @@ fn run_command(printer: &FakePrinter, auto: &Mutex<Auto>, words: &[&str]) -> Str
             printer.configure(|c| c.online = *setting == "online");
             format!("Printer {setting}.")
         }
-        _ => format!("Unknown command: {}. Type `help` for commands.", words.join(" ")),
+        _ => format!(
+            "Unknown command: {}. Type `help` for commands.",
+            words.join(" ")
+        ),
     }
 }
 
@@ -187,7 +206,11 @@ fn describe(printer: &FakePrinter, auto: &Auto) -> String {
         PrinterState::Processing => "processing",
         PrinterState::Stopped => "stopped",
     };
-    let reasons = if config.printer_state_reasons.is_empty() { "none".to_owned() } else { config.printer_state_reasons.join(", ") };
+    let reasons = if config.printer_state_reasons.is_empty() {
+        "none".to_owned()
+    } else {
+        config.printer_state_reasons.join(", ")
+    };
     let mut result = format!(
         "{} at {}\n  state: {state}, reasons: {reasons}, message: {}\n  {}, auto mode {} ({} s per job), notifications {}",
         config.printer_info.unwrap_or("Printer"),
@@ -203,7 +226,11 @@ fn describe(printer: &FakePrinter, auto: &Auto) -> String {
         result.push_str("\n  no jobs");
     }
     for job in jobs {
-        result.push_str(&format!("\n  job {:>3}: {}", job.id, job_state_name(job.state)));
+        result.push_str(&format!(
+            "\n  job {:>3}: {}",
+            job.id,
+            job_state_name(job.state)
+        ));
     }
     result
 }
@@ -213,7 +240,13 @@ async fn run_queue(printer: Arc<FakePrinter>, auto: Arc<Mutex<Auto>>) {
     let mut announced = 0;
     loop {
         tokio::time::sleep(Duration::from_millis(200)).await;
-        let newest = printer.jobs().iter().map(|job| job.id).max().unwrap_or(0).max(announced);
+        let newest = printer
+            .jobs()
+            .iter()
+            .map(|job| job.id)
+            .max()
+            .unwrap_or(0)
+            .max(announced);
         for id in announced + 1..=newest {
             println!("Job {id} received.");
         }

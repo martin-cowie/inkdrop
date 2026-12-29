@@ -24,7 +24,10 @@ pub struct PrinterView {
 }
 
 /// Join `printers` with their `statuses`, sorted by name.
-pub fn views(printers: &HashMap<String, Printer>, statuses: &HashMap<String, PrinterStatus>) -> Vec<PrinterView> {
+pub fn views(
+    printers: &HashMap<String, Printer>,
+    statuses: &HashMap<String, PrinterStatus>,
+) -> Vec<PrinterView> {
     let mut result: Vec<PrinterView> = printers
         .values()
         .map(|p| PrinterView {
@@ -66,15 +69,24 @@ mod tests {
 
     #[test]
     fn configured_printers_are_comma_separated() {
-        assert_eq!(configured_printers(" ipp://a/ipp/print, ,ipp://b:1631/x,"), ["ipp://a/ipp/print", "ipp://b:1631/x"]);
+        assert_eq!(
+            configured_printers(" ipp://a/ipp/print, ,ipp://b:1631/x,"),
+            ["ipp://a/ipp/print", "ipp://b:1631/x"]
+        );
         assert!(configured_printers("").is_empty());
     }
 
     #[test]
     fn views_are_sorted_by_name() {
         let printers = HashMap::from([
-            ("2".to_owned(), printer("2", "Zebra", "ipp://z/ipp/print", vec!["PDF"])),
-            ("1".to_owned(), printer("1", "Alpha", "ipp://a/ipp/print", vec!["URF", "PWG-Raster"])),
+            (
+                "2".to_owned(),
+                printer("2", "Zebra", "ipp://z/ipp/print", vec!["PDF"]),
+            ),
+            (
+                "1".to_owned(),
+                printer("1", "Alpha", "ipp://a/ipp/print", vec!["URF", "PWG-Raster"]),
+            ),
         ]);
         let result = views(&printers, &HashMap::new());
         let names: Vec<_> = result.iter().map(|v| v.name.as_str()).collect();
@@ -86,7 +98,10 @@ mod tests {
 
     #[test]
     fn views_carry_each_printers_status() {
-        let printers = HashMap::from([("p".to_owned(), printer("p", "Office", "ipp://o/ipp/print", vec!["PDF"]))]);
+        let printers = HashMap::from([(
+            "p".to_owned(),
+            printer("p", "Office", "ipp://o/ipp/print", vec!["PDF"]),
+        )]);
         let status = PrinterStatus {
             state: "idle",
             reasons: vec![],

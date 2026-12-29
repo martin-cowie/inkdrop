@@ -51,8 +51,15 @@ fn main() {
     }
 
     // Windows archives put the DLL in `bin/`; everything else uses `lib/`.
-    let lib_subdir = if platform.starts_with("win-") { "bin" } else { "lib" };
-    println!("cargo:rustc-env=INKDROP_PDFIUM_LIB_DIR={}", install_dir.join(lib_subdir).display());
+    let lib_subdir = if platform.starts_with("win-") {
+        "bin"
+    } else {
+        "lib"
+    };
+    println!(
+        "cargo:rustc-env=INKDROP_PDFIUM_LIB_DIR={}",
+        install_dir.join(lib_subdir).display()
+    );
 }
 
 /// The pdfium-binaries archive name suffix for the Cargo target, e.g. `mac-arm64`.
@@ -97,18 +104,33 @@ fn download(platform: &str, install_dir: &Path) -> Result<(), String> {
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     let archive = out_dir.join(format!("pdfium-{platform}.tgz"));
-    run(Command::new("curl").args(["--fail", "--location", "--silent", "--show-error", "--output"]).arg(&archive).arg(&url))?;
+    run(Command::new("curl")
+        .args([
+            "--fail",
+            "--location",
+            "--silent",
+            "--show-error",
+            "--output",
+        ])
+        .arg(&archive)
+        .arg(&url))?;
 
     let parent = install_dir.parent().unwrap();
     let staging = parent.join(format!(".{platform}.{}", std::process::id()));
     let _ = fs::remove_dir_all(&staging);
     fs::create_dir_all(&staging).map_err(|err| format!("creating {}: {err}", staging.display()))?;
-    run(Command::new("tar").arg("-xzf").arg(&archive).arg("-C").arg(&staging))?;
+    run(Command::new("tar")
+        .arg("-xzf")
+        .arg(&archive)
+        .arg("-C")
+        .arg(&staging))?;
 
     let _ = fs::remove_dir_all(install_dir);
     let moved = fs::rename(&staging, install_dir);
     let _ = fs::remove_file(&archive);
-    if moved.is_err() && installed_build(&install_dir.join("VERSION")).as_deref() == Some(PDFIUM_BUILD) {
+    if moved.is_err()
+        && installed_build(&install_dir.join("VERSION")).as_deref() == Some(PDFIUM_BUILD)
+    {
         // A concurrent build (e.g. an IDE's `cargo check`) installed it first.
         let _ = fs::remove_dir_all(&staging);
         return Ok(());
@@ -118,6 +140,12 @@ fn download(platform: &str, install_dir: &Path) -> Result<(), String> {
 
 fn run(command: &mut Command) -> Result<(), String> {
     let program = command.get_program().to_string_lossy().into_owned();
-    let status = command.status().map_err(|err| format!("running {program}: {err}"))?;
-    if status.success() { Ok(()) } else { Err(format!("{program} exited with {status}")) }
+    let status = command
+        .status()
+        .map_err(|err| format!("running {program}: {err}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{program} exited with {status}"))
+    }
 }

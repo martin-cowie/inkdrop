@@ -17,13 +17,19 @@ const WAIT: Duration = Duration::from_secs(20);
 
 fn advertise(daemon: &ServiceDaemon, name: &str, port: u16, txt: &[(&str, &str)]) -> String {
     let host = format!("{}.local.", name.replace(' ', "-"));
-    let service = ServiceInfo::new("_ipp._tcp.local.", name, &host, "", port, txt).unwrap().enable_addr_auto();
+    let service = ServiceInfo::new("_ipp._tcp.local.", name, &host, "", port, txt)
+        .unwrap()
+        .enable_addr_auto();
     let fullname = service.get_fullname().to_owned();
     daemon.register(service).unwrap();
     fullname
 }
 
-async fn wait_until(registry: &Registry, what: &str, condition: impl FnMut(&HashMap<String, Printer>) -> bool) {
+async fn wait_until(
+    registry: &Registry,
+    what: &str,
+    condition: impl FnMut(&HashMap<String, Printer>) -> bool,
+) {
     let mut receiver = registry.subscribe();
     tokio::time::timeout(WAIT, receiver.wait_for(condition))
         .await
@@ -39,7 +45,11 @@ fn named<'a>(printers: &'a HashMap<String, Printer>, name: &str) -> Option<&'a P
 async fn discovers_advertised_printers_and_forgets_withdrawn_ones() {
     support::init_tracing();
     // Discovery connects to the address mDNS advertises, so listen on all.
-    let fake = FakePrinter::start_on(IpAddr::V4(Ipv4Addr::UNSPECIFIED), Config::raster_only(300, &["srgb_8"])).await;
+    let fake = FakePrinter::start_on(
+        IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+        Config::raster_only(300, &["srgb_8"]),
+    )
+    .await;
     let pid = std::process::id();
     let listed = format!("inkdrop listed {pid}");
     let probed = format!("inkdrop probed {pid}");
@@ -48,11 +58,16 @@ async fn discovers_advertised_printers_and_forgets_withdrawn_ones() {
     discovery::spawn(registry.clone());
 
     let daemon = ServiceDaemon::new().unwrap();
-    let listed_fullname = advertise(&daemon, &listed, fake.port(), &[
-        ("rp", "ipp/print"),
-        ("ty", "Listed Model"),
-        ("pdl", "application/pdf,image/urf"),
-    ]);
+    let listed_fullname = advertise(
+        &daemon,
+        &listed,
+        fake.port(),
+        &[
+            ("rp", "ipp/print"),
+            ("ty", "Listed Model"),
+            ("pdl", "application/pdf,image/urf"),
+        ],
+    );
     // No "pdl": discovery has to ask the (fake) printer what it takes.
     advertise(&daemon, &probed, fake.port(), &[("rp", "ipp/print")]);
 
@@ -71,7 +86,12 @@ async fn discovers_advertised_printers_and_forgets_withdrawn_ones() {
     }
 
     daemon.unregister(&listed_fullname).unwrap();
-    wait_until(&registry, "the withdrawn printer is forgotten", |printers| named(printers, &listed).is_none()).await;
+    wait_until(
+        &registry,
+        "the withdrawn printer is forgotten",
+        |printers| named(printers, &listed).is_none(),
+    )
+    .await;
     assert!(named(&registry.borrow(), &probed).is_some());
 
     let _ = daemon.shutdown();

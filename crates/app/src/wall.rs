@@ -50,22 +50,43 @@ pub struct Wall {
 impl Wall {
     /// A wall that shows the printers `updates` reports, and prints on
     /// `backend`.
-    pub fn new(backend: Backend, mut updates: UnboundedReceiver<Vec<PrinterView>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        cx.observe_window_appearance(window, |_, _, cx| cx.notify()).detach();
+    pub fn new(
+        backend: Backend,
+        mut updates: UnboundedReceiver<Vec<PrinterView>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        cx.observe_window_appearance(window, |_, _, cx| cx.notify())
+            .detach();
         let updates = cx.spawn(async move |this, cx| {
             while let Some(printers) = updates.next().await {
-                if this.update(cx, |wall, cx| wall.set_printers(printers, cx)).is_err() {
+                if this
+                    .update(cx, |wall, cx| wall.set_printers(printers, cx))
+                    .is_err()
+                {
                     break;
                 }
             }
         });
-        Wall { backend, printers: Vec::new(), tiles: HashMap::new(), hint_dismissed: false, _updates: updates }
+        Wall {
+            backend,
+            printers: Vec::new(),
+            tiles: HashMap::new(),
+            hint_dismissed: false,
+            _updates: updates,
+        }
     }
 
     fn set_printers(&mut self, printers: Vec<PrinterView>, cx: &mut Context<Self>) {
         self.printers = printers;
-        self.tiles.retain(|id, _| self.printers.iter().any(|printer| &printer.id == id));
-        let followed: Vec<String> = self.tiles.iter().filter(|(_, tile)| tile.followed_job.is_some()).map(|(id, _)| id.clone()).collect();
+        self.tiles
+            .retain(|id, _| self.printers.iter().any(|printer| &printer.id == id));
+        let followed: Vec<String> = self
+            .tiles
+            .iter()
+            .filter(|(_, tile)| tile.followed_job.is_some())
+            .map(|(id, _)| id.clone())
+            .collect();
         for id in followed {
             self.follow_job(&id, cx);
         }
@@ -76,9 +97,19 @@ impl Wall {
         self.tiles.entry(printer_id.to_owned()).or_default()
     }
 
-    fn show(&mut self, printer_id: &str, text: &str, outcome: Outcome, clear_after: Option<Duration>, cx: &mut Context<Self>) {
+    fn show(
+        &mut self,
+        printer_id: &str,
+        text: &str,
+        outcome: Outcome,
+        clear_after: Option<Duration>,
+        cx: &mut Context<Self>,
+    ) {
         let tile = self.tile_state(printer_id);
-        tile.notice = Some(Notice { text: text.to_owned(), outcome });
+        tile.notice = Some(Notice {
+            text: text.to_owned(),
+            outcome,
+        });
         tile.clearing = clear_after.map(|delay| {
             let id = printer_id.to_owned();
             cx.spawn(async move |this, cx| {
@@ -94,16 +125,30 @@ impl Wall {
     }
 
     fn follow_job(&mut self, printer_id: &str, cx: &mut Context<Self>) {
-        let Some(job_id) = self.tiles.get(printer_id).and_then(|tile| tile.followed_job) else {
+        let Some(job_id) = self
+            .tiles
+            .get(printer_id)
+            .and_then(|tile| tile.followed_job)
+        else {
             return;
         };
-        let status = self.printers.iter().find(|printer| printer.id == printer_id).and_then(|printer| printer.status.as_ref());
+        let status = self
+            .printers
+            .iter()
+            .find(|printer| printer.id == printer_id)
+            .and_then(|printer| printer.status.as_ref());
         let Some(progress) = describe_job(status, job_id) else {
             return;
         };
         if progress.finished {
             self.tile_state(printer_id).followed_job = None;
-            self.show(printer_id, &progress.text, progress.outcome, Some(FINISHED_LINGER), cx);
+            self.show(
+                printer_id,
+                &progress.text,
+                progress.outcome,
+                Some(FINISHED_LINGER),
+                cx,
+            );
         } else {
             self.show(printer_id, &progress.text, progress.outcome, None, cx);
         }
@@ -113,25 +158,52 @@ impl Wall {
         self.tile_state(printer_id).followed_job = None;
         let acceptable = verdict(paths, cx);
         let Some(path) = paths.paths().first().filter(|_| acceptable).cloned() else {
-            self.show(printer_id, "Not a PDF", Outcome::Invalid, Some(REFUSED_LINGER), cx);
+            self.show(
+                printer_id,
+                "Not a PDF",
+                Outcome::Invalid,
+                Some(REFUSED_LINGER),
+                cx,
+            );
             return;
         };
 
         self.show(printer_id, "Sending…", Outcome::Sending, None, cx);
-        let title = path.file_name().map_or_else(|| "document.pdf".to_owned(), |name| name.to_string_lossy().into_owned());
+        let title = path.file_name().map_or_else(
+            || "document.pdf".to_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        );
         let backend = self.backend.clone();
         let id = printer_id.to_owned();
         cx.spawn(async move |this, cx| {
             let result = print_file(&backend, &id, title, &path, cx).await;
-            this.update(cx, |wall, cx| wall.printed(&id, result, cx)).ok();
+            this.update(cx, |wall, cx| wall.printed(&id, result, cx))
+                .ok();
         })
         .detach();
     }
 
-    fn printed(&mut self, printer_id: &str, result: Result<Option<i32>, String>, cx: &mut Context<Self>) {
+    fn printed(
+        &mut self,
+        printer_id: &str,
+        result: Result<Option<i32>, String>,
+        cx: &mut Context<Self>,
+    ) {
         match result {
-            Err(message) => self.show(printer_id, &message, Outcome::Failure, Some(SENT_LINGER), cx),
-            Ok(None) => self.show(printer_id, "Sent to printer", Outcome::Success, Some(SENT_LINGER), cx),
+            Err(message) => self.show(
+                printer_id,
+                &message,
+                Outcome::Failure,
+                Some(SENT_LINGER),
+                cx,
+            ),
+            Ok(None) => self.show(
+                printer_id,
+                "Sent to printer",
+                Outcome::Success,
+                Some(SENT_LINGER),
+                cx,
+            ),
             Ok(Some(job_id)) => {
                 self.show(printer_id, "Sent to printer", Outcome::Success, None, cx);
                 self.tile_state(printer_id).followed_job = Some(job_id);
@@ -140,10 +212,18 @@ impl Wall {
         }
     }
 
-    fn tile(&self, printer: &PrinterView, palette: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn tile(
+        &self,
+        printer: &PrinterView,
+        palette: Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let state = describe_state(printer.status.as_ref());
         let queue = describe_queue(printer.status.as_ref());
-        let notice = self.tiles.get(&printer.id).and_then(|tile| tile.notice.clone());
+        let notice = self
+            .tiles
+            .get(&printer.id)
+            .and_then(|tile| tile.notice.clone());
         let border = match state.alert {
             Some(Alert::Stopped) => palette.warn,
             Some(Alert::Unreachable) => palette.bad,
@@ -174,10 +254,18 @@ impl Wall {
                     style.bg(palette.bad_tint).border_color(palette.bad)
                 }
             })
-            .on_drop(cx.listener(move |wall, paths: &ExternalPaths, _, cx| wall.dropped(&id, paths, cx)))
+            .on_drop(
+                cx.listener(move |wall, paths: &ExternalPaths, _, cx| wall.dropped(&id, paths, cx)),
+            )
             .child(refusal_cursor())
             .child(div().text_size(px(64.0)).child("🖨️"))
-            .child(div().text_size(px(17.0)).font_weight(FontWeight::SEMIBOLD).text_color(palette.heading).child(printer.name.clone()))
+            .child(
+                div()
+                    .text_size(px(17.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(palette.heading)
+                    .child(printer.name.clone()),
+            )
             .child(div().text_size(px(11.0)).child(printer.uri.clone()))
             .child(
                 div()
@@ -197,7 +285,10 @@ impl Wall {
                     Outcome::Waiting => palette.warn,
                     Outcome::Failure | Outcome::Invalid => palette.bad,
                 };
-                div().font_weight(FontWeight::MEDIUM).text_color(colour).child(notice.text)
+                div()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(colour)
+                    .child(notice.text)
             }))
     }
 
@@ -210,22 +301,38 @@ impl Wall {
             .justify_center()
             .gap_4()
             .child(div().text_size(px(128.0)).child("🤔"))
-            .child(div().text_size(px(16.0)).child("No printers that handle supported formats have been found on the network yet."))
+            .child(div().text_size(px(16.0)).child(
+                "No printers that handle supported formats have been found on the network yet.",
+            ))
             .text_color(palette.text)
     }
 }
 
-async fn print_file(backend: &Backend, printer_id: &str, title: String, path: &Path, cx: &mut AsyncApp) -> Result<Option<i32>, String> {
+async fn print_file(
+    backend: &Backend,
+    printer_id: &str,
+    title: String,
+    path: &Path,
+    cx: &mut AsyncApp,
+) -> Result<Option<i32>, String> {
     let path = path.to_owned();
     let document = cx
         .background_spawn(async move { std::fs::read(path) })
         .await
         .map_err(|err| format!("Couldn't read the file: {err}"))?;
-    backend.print(printer_id.to_owned(), title, Bytes::from(document)).await
+    backend
+        .print(printer_id.to_owned(), title, Bytes::from(document))
+        .await
 }
 
 fn badge(format: &'static str, palette: Palette) -> impl IntoElement {
-    div().px_2().rounded_full().bg(palette.accent_tint).text_color(palette.accent).text_size(px(11.0)).child(format)
+    div()
+        .px_2()
+        .rounded_full()
+        .bg(palette.accent_tint)
+        .text_color(palette.accent)
+        .text_size(px(11.0))
+        .child(format)
 }
 
 /// While files are dragged over a tile that would refuse them, ask for the
@@ -252,28 +359,43 @@ fn refusal_cursor() -> impl IntoElement {
 impl Render for Wall {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = Palette::for_appearance(window.appearance());
-        let page = div().flex().flex_col().size_full().p_6().gap_4().bg(palette.background).text_color(palette.text);
+        let page = div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .p_6()
+            .gap_4()
+            .bg(palette.background)
+            .text_color(palette.text);
 
         if self.printers.is_empty() {
             return page.child(Self::empty(palette));
         }
         let printers = self.printers.clone();
         page.child(
-                div()
-                    .id("tiles")
-                    .flex()
-                    .flex_wrap()
-                    .content_start()
-                    .flex_1()
-                    .gap_4()
-                    .overflow_y_scroll()
-                    .children(printers.iter().map(|printer| self.tile(printer, palette, cx))),
+            div()
+                .id("tiles")
+                .flex()
+                .flex_wrap()
+                .content_start()
+                .flex_1()
+                .gap_4()
+                .overflow_y_scroll()
+                .children(
+                    printers
+                        .iter()
+                        .map(|printer| self.tile(printer, palette, cx)),
+                ),
+        )
+        .when(!self.hint_dismissed, |page| {
+            page.child(
+                HintAlert::info("drop-hint", "Drop a PDF on a printer to print.").on_close(
+                    cx.listener(|wall, _, _, cx| {
+                        wall.hint_dismissed = true;
+                        cx.notify();
+                    }),
+                ),
             )
-            .when(!self.hint_dismissed, |page| {
-                page.child(HintAlert::info("drop-hint", "Drop a PDF on a printer to print.").on_close(cx.listener(|wall, _, _, cx| {
-                    wall.hint_dismissed = true;
-                    cx.notify();
-                })))
-            })
+        })
     }
 }

@@ -16,7 +16,10 @@ actions!(inkdrop, [Quit]);
 
 fn main() {
     tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("inkdrop=info,inkdrop_core=info")))
+        .with_env_filter(
+            EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| EnvFilter::new("inkdrop=info,inkdrop_core=info")),
+        )
         .init();
 
     if let Err(err) = pdf::ensure_available() {
@@ -24,7 +27,8 @@ fn main() {
         std::process::exit(1);
     }
 
-    let configured = view::configured_printers(&std::env::var("INKDROP_PRINTERS").unwrap_or_default());
+    let configured =
+        view::configured_printers(&std::env::var("INKDROP_PRINTERS").unwrap_or_default());
     let (backend, updates) = match Backend::start(configured) {
         Ok(started) => started,
         Err(err) => {
@@ -33,23 +37,35 @@ fn main() {
         }
     };
 
-    gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
-        gpui_kit::init(cx);
-        cx.on_action(|_: &Quit, cx| cx.quit());
-        cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
-        cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
-                cx.quit();
-            }
-        })
-        .detach();
+    gpui_kit::application()
+        .with_assets(gpui_kit::assets::Assets)
+        .run(move |cx| {
+            gpui_kit::init(cx);
+            cx.on_action(|_: &Quit, cx| cx.quit());
+            cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+            cx.on_window_closed(|cx, _| {
+                if cx.windows().is_empty() {
+                    cx.quit();
+                }
+            })
+            .detach();
 
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(920.0), px(640.0)), cx))),
-            titlebar: Some(TitlebarOptions { title: Some("inkdrop".into()), ..TitlebarOptions::default() }),
-            ..WindowOptions::default()
-        };
-        gpui_kit::open_window(options, cx, move |window, cx| cx.new(|cx| Wall::new(backend, updates, window, cx))).detach_and_log_err(cx);
-        cx.activate(true);
-    });
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                    None,
+                    size(px(920.0), px(640.0)),
+                    cx,
+                ))),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("inkdrop".into()),
+                    ..TitlebarOptions::default()
+                }),
+                ..WindowOptions::default()
+            };
+            gpui_kit::open_window(options, cx, move |window, cx| {
+                cx.new(|cx| Wall::new(backend, updates, window, cx))
+            })
+            .detach_and_log_err(cx);
+            cx.activate(true);
+        });
 }

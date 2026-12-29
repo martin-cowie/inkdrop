@@ -38,13 +38,19 @@ fn pdfium() -> &'static Pdfium {
     if let Some(instance) = INSTANCE.get() {
         return instance;
     }
-    ensure_available().expect("PDFium was verified available at startup via ensure_available(); this should not fail");
-    INSTANCE.get().expect("ensure_available() caches the instance")
+    ensure_available().expect(
+        "PDFium was verified available at startup via ensure_available(); this should not fail",
+    );
+    INSTANCE
+        .get()
+        .expect("ensure_available() caches the instance")
 }
 
 fn bind_pdfium_at(library: Option<std::path::PathBuf>) -> Result<Pdfium, PdfiumError> {
     let bindings = match library {
-        Some(path) => Pdfium::bind_to_library(path).or_else(|_| Pdfium::bind_to_system_library())?,
+        Some(path) => {
+            Pdfium::bind_to_library(path).or_else(|_| Pdfium::bind_to_system_library())?
+        }
         None => Pdfium::bind_to_system_library()?,
     };
     Ok(Pdfium::new(bindings))
@@ -68,12 +74,18 @@ pub fn ensure_available() -> Result<(), PdfiumError> {
 }
 
 fn pdfium_library_path() -> Option<std::path::PathBuf> {
-    library_path(std::env::var("PDFIUM_DYNAMIC_LIB_PATH").ok(), option_env!("INKDROP_PDFIUM_LIB_DIR"))
+    library_path(
+        std::env::var("PDFIUM_DYNAMIC_LIB_PATH").ok(),
+        option_env!("INKDROP_PDFIUM_LIB_DIR"),
+    )
 }
 
 /// The library in `configured` (`PDFIUM_DYNAMIC_LIB_PATH`) if set, otherwise
 /// in `downloaded`, the directory `build.rs` downloaded PDFium to.
-fn library_path(configured: Option<String>, downloaded: Option<&str>) -> Option<std::path::PathBuf> {
+fn library_path(
+    configured: Option<String>,
+    downloaded: Option<&str>,
+) -> Option<std::path::PathBuf> {
     let dir = configured.or_else(|| downloaded.map(str::to_owned))?;
     Some(Pdfium::pdfium_platform_library_name_at_path(&dir))
 }
@@ -107,10 +119,7 @@ pub fn render_pages(pdf_bytes: &[u8], dpi: f32) -> Result<Vec<RenderedPage>, Ren
 
             info!(
                 page = index + 1,
-                total_pages,
-                width_px,
-                height_px,
-                "rendering page"
+                total_pages, width_px, height_px, "rendering page"
             );
 
             let bitmap = page.render_with_config(
@@ -146,17 +155,26 @@ mod tests {
     #[test]
     fn library_path_prefers_the_configured_directory() {
         let configured = library_path(Some("/opt/pdfium".to_owned()), Some("/downloaded"));
-        assert_eq!(configured, Some(Pdfium::pdfium_platform_library_name_at_path("/opt/pdfium")));
+        assert_eq!(
+            configured,
+            Some(Pdfium::pdfium_platform_library_name_at_path("/opt/pdfium"))
+        );
 
         let downloaded = library_path(None, Some("/downloaded"));
-        assert_eq!(downloaded, Some(Pdfium::pdfium_platform_library_name_at_path("/downloaded")));
+        assert_eq!(
+            downloaded,
+            Some(Pdfium::pdfium_platform_library_name_at_path("/downloaded"))
+        );
 
         assert_eq!(library_path(None, None), None);
     }
 
     #[test]
     fn the_downloaded_library_is_available() {
-        assert!(option_env!("INKDROP_PDFIUM_LIB_DIR").is_some(), "build.rs should have downloaded PDFium");
+        assert!(
+            option_env!("INKDROP_PDFIUM_LIB_DIR").is_some(),
+            "build.rs should have downloaded PDFium"
+        );
         ensure_available().expect("PDFium should load");
     }
 
@@ -168,20 +186,37 @@ mod tests {
         const ISOLATED: &str = "INKDROP_ISOLATED_TEST";
         if std::env::var_os(ISOLATED).is_none() {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "pdf::tests::binding_a_missing_library_fails", "--test-threads=1"])
+                .args([
+                    "--exact",
+                    "pdf::tests::binding_a_missing_library_fails",
+                    "--test-threads=1",
+                ])
                 .env(ISOLATED, "1")
                 .output()
                 .unwrap();
             let stdout = String::from_utf8_lossy(&output.stdout);
-            assert!(output.status.success(), "{stdout}{}", String::from_utf8_lossy(&output.stderr));
-            assert!(stdout.contains("1 passed"), "the isolated test did not run: {stdout}");
+            assert!(
+                output.status.success(),
+                "{stdout}{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(
+                stdout.contains("1 passed"),
+                "the isolated test did not run: {stdout}"
+            );
             return;
         }
 
         // Falls back to a system-wide PDFium, which the test machines lack.
         let missing = Some(std::path::PathBuf::from("/nonexistent/libpdfium.so"));
-        assert!(matches!(bind_pdfium_at(missing), Err(PdfiumError::LoadLibraryError(_))));
-        assert!(matches!(bind_pdfium_at(None), Err(PdfiumError::LoadLibraryError(_))));
+        assert!(matches!(
+            bind_pdfium_at(missing),
+            Err(PdfiumError::LoadLibraryError(_))
+        ));
+        assert!(matches!(
+            bind_pdfium_at(None),
+            Err(PdfiumError::LoadLibraryError(_))
+        ));
     }
 
     #[test]

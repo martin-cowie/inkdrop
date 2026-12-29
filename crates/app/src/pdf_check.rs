@@ -50,7 +50,9 @@ pub fn verdict(paths: &ExternalPaths, cx: &mut App) -> bool {
 
 /// Whether the drag most recently judged by [`verdict`] was refused.
 pub fn last_was_refused(cx: &App) -> bool {
-    cx.try_global::<LastVerdict>().and_then(|last| last.0.as_ref()).is_some_and(|(_, accepted)| !accepted)
+    cx.try_global::<LastVerdict>()
+        .and_then(|last| last.0.as_ref())
+        .is_some_and(|(_, accepted)| !accepted)
 }
 
 #[cfg(test)]

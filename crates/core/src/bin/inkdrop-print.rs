@@ -53,10 +53,9 @@ async fn main() -> ExitCode {
         _ => "trace",
     };
     tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| EnvFilter::new(format!("inkdrop_core={level},inkdrop_print={level}"))),
-        )
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+            EnvFilter::new(format!("inkdrop_core={level},inkdrop_print={level}"))
+        }))
         .with_writer(std::io::stderr)
         .init();
 
@@ -70,10 +69,17 @@ async fn main() -> ExitCode {
 }
 
 async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
-    let document = Bytes::from(tokio::fs::read(&args.pdf).await.map_err(|err| format!("{}: {err}", args.pdf.display()))?);
-    let job_title = args
-        .title
-        .unwrap_or_else(|| args.pdf.file_name().map_or_else(|| "document.pdf".to_owned(), |n| n.to_string_lossy().into_owned()));
+    let document = Bytes::from(
+        tokio::fs::read(&args.pdf)
+            .await
+            .map_err(|err| format!("{}: {err}", args.pdf.display()))?,
+    );
+    let job_title = args.title.unwrap_or_else(|| {
+        args.pdf.file_name().map_or_else(
+            || "document.pdf".to_owned(),
+            |n| n.to_string_lossy().into_owned(),
+        )
+    });
 
     let uri: Uri = args.printer.parse().map_err(PrintError::from)?;
     let client = AsyncIppClient::new(uri.clone());
@@ -88,7 +94,8 @@ async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!(?plan, "print plan");
 
     if matches!(plan, PrintPlan::PwgRaster { .. }) {
-        inkdrop_core::pdf::ensure_available().map_err(|err| format!("PDFium is unavailable: {err}"))?;
+        inkdrop_core::pdf::ensure_available()
+            .map_err(|err| format!("PDFium is unavailable: {err}"))?;
     }
 
     let (payload, format) = printing::render(&plan, document)?;
@@ -97,7 +104,9 @@ async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     println!(
         "{}: job {} accepted ({}), state {}{}",
         args.printer,
-        submitted.job_id.map_or_else(|| "?".to_owned(), |id| id.to_string()),
+        submitted
+            .job_id
+            .map_or_else(|| "?".to_owned(), |id| id.to_string()),
         format.mime_type(),
         submitted.job_state.as_deref().unwrap_or("unknown"),
         if submitted.job_state_reasons.is_empty() {

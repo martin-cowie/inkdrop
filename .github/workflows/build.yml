@@ -14,6 +14,7 @@ jobs:
           components: llvm-tools-preview
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@cargo-llvm-cov
+      - run: cargo fmt --check
       - run: cargo build --workspace --locked --verbose
       # Unit and integration tests. Coverage is held for the core library;
       # the GPUI view is checked by hand.

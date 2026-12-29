@@ -6,7 +6,7 @@ use std::io::Cursor;
 use bytes::Bytes;
 use ipp::parser::IppParseError;
 use ipp::prelude::*;
-use tracing::{debug, info, info_span, trace, warn, Instrument};
+use tracing::{Instrument, debug, info, info_span, trace, warn};
 
 use crate::discovery::Printer;
 use crate::raster::ColorMode;
@@ -32,11 +32,17 @@ pub enum PrintError {
     /// The printer answered with an unsuccessful IPP status, and its
     /// `status-message` if it gave one.
     #[error("printer rejected the request: {status:?}{}", status_detail(.message))]
-    Rejected { status: StatusCode, message: Option<String> },
+    Rejected {
+        status: StatusCode,
+        message: Option<String>,
+    },
 }
 
 fn status_detail(message: &Option<String>) -> String {
-    message.as_deref().map(|m| format!(" ({m})")).unwrap_or_default()
+    message
+        .as_deref()
+        .map(|m| format!(" ({m})"))
+        .unwrap_or_default()
 }
 
 /// A document format inkdrop can send to a printer.
@@ -94,7 +100,11 @@ pub struct Submitted {
 ///
 /// [`PrintError::UnsupportedFormat`] if the printer takes neither PDF nor
 /// PWG-Raster, and any error from [`plan_print`], [`render`] or [`submit`].
-pub async fn print_pdf(printer: &Printer, job_title: &str, document: Bytes) -> Result<Submitted, PrintError> {
+pub async fn print_pdf(
+    printer: &Printer,
+    job_title: &str,
+    document: Bytes,
+) -> Result<Submitted, PrintError> {
     let span = info_span!("print", %job_title);
     async {
         let uri = printer.uri.clone();
@@ -129,10 +139,18 @@ pub fn render(plan: &PrintPlan, document: Bytes) -> Result<(Bytes, DocumentForma
             Ok((document, DocumentFormat::Pdf))
         }
         PrintPlan::PwgRaster { dpi, color } => {
-            info!(dpi, ?color, "printer requires PWG-Raster; rendering PDF page by page");
+            info!(
+                dpi,
+                ?color,
+                "printer requires PWG-Raster; rendering PDF page by page"
+            );
             let pages = crate::pdf::render_pages(&document, dpi as f32)?;
             let raster = crate::raster::encode(&pages, dpi, color);
-            info!(page_count = pages.len(), bytes = raster.len(), "encoded raster document");
+            info!(
+                page_count = pages.len(),
+                bytes = raster.len(),
+                "encoded raster document"
+            );
             Ok((raster, DocumentFormat::PwgRaster))
         }
     }
@@ -169,7 +187,10 @@ pub async fn submit(
     log_attributes("Print-Job response", response.attributes());
 
     if !status.is_success() {
-        return Err(PrintError::Rejected { status, message: status_message(&response) });
+        return Err(PrintError::Rejected {
+            status,
+            message: status_message(&response),
+        });
     }
 
     let job = response.attributes().first_of(DelimiterTag::JobAttributes);
@@ -179,7 +200,9 @@ pub async fn submit(
         status,
         job_id: job_attr("job-id").and_then(|v| v.as_integer().copied()),
         job_state: job_attr("job-state").map(|v| match v {
-            IppValue::Enum(n) => JobState::try_from(*n).map(|s| format!("{s:?}")).unwrap_or_else(|_| n.to_string()),
+            IppValue::Enum(n) => JobState::try_from(*n)
+                .map(|s| format!("{s:?}"))
+                .unwrap_or_else(|_| n.to_string()),
             other => other.to_string(),
         }),
         job_state_reasons: job_attr("job-state-reasons")
@@ -233,10 +256,15 @@ pub async fn probe_printer(uri: &Uri) -> Result<PrinterInfo, PrintError> {
     let response = client.send(operation).await?;
     let status = response.header().status_code();
     if !status.is_success() {
-        return Err(PrintError::Rejected { status, message: status_message(&response) });
+        return Err(PrintError::Rejected {
+            status,
+            message: status_message(&response),
+        });
     }
 
-    let group = response.attributes().first_of(DelimiterTag::PrinterAttributes);
+    let group = response
+        .attributes()
+        .first_of(DelimiterTag::PrinterAttributes);
     let text = |name: &str| {
         group
             .and_then(|g| g.get(name))
@@ -245,7 +273,12 @@ pub async fn probe_printer(uri: &Uri) -> Result<PrinterInfo, PrintError> {
     };
     let formats: Vec<String> = group
         .and_then(|g| g.get(IppAttribute::DOCUMENT_FORMAT_SUPPORTED))
-        .map(|attr| flatten(attr.value()).iter().map(|v| v.to_string()).collect())
+        .map(|attr| {
+            flatten(attr.value())
+                .iter()
+                .map(|v| v.to_string())
+                .collect()
+        })
         .unwrap_or_default();
 
     Ok(PrinterInfo {
@@ -265,7 +298,11 @@ pub async fn probe_printer(uri: &Uri) -> Result<PrinterInfo, PrintError> {
 /// [`PrintError::UnsupportedFormat`] if nothing is forced and the printer
 /// takes neither format, [`PrintError::Rejected`] if it answers with an
 /// unsuccessful status, and [`PrintError::Ipp`] if it can't be reached.
-pub async fn plan_print(client: &AsyncIppClient, uri: Uri, forced: Option<DocumentFormat>) -> Result<PrintPlan, PrintError> {
+pub async fn plan_print(
+    client: &AsyncIppClient,
+    uri: Uri,
+    forced: Option<DocumentFormat>,
+) -> Result<PrintPlan, PrintError> {
     let operation = IppOperationBuilder::get_printer_attributes(uri)
         .attribute(IppAttribute::DOCUMENT_FORMAT_SUPPORTED)
         .attribute("pwg-raster-document-resolution-supported")
@@ -277,21 +314,33 @@ pub async fn plan_print(client: &AsyncIppClient, uri: Uri, forced: Option<Docume
     log_attributes("Get-Printer-Attributes response", response.attributes());
 
     if !status.is_success() {
-        return Err(PrintError::Rejected { status, message: status_message(&response) });
+        return Err(PrintError::Rejected {
+            status,
+            message: status_message(&response),
+        });
     }
 
-    let group = response.attributes().first_of(DelimiterTag::PrinterAttributes);
+    let group = response
+        .attributes()
+        .first_of(DelimiterTag::PrinterAttributes);
 
     let format_supported = |format: DocumentFormat| {
         group
             .and_then(|g| g.get(IppAttribute::DOCUMENT_FORMAT_SUPPORTED))
-            .is_some_and(|attr| flatten(attr.value()).iter().any(|v| value_is(v, format.mime_type())))
+            .is_some_and(|attr| {
+                flatten(attr.value())
+                    .iter()
+                    .any(|v| value_is(v, format.mime_type()))
+            })
     };
 
     let format = match forced {
         Some(format) => {
             if !format_supported(format) {
-                warn!(format = format.mime_type(), "printer does not advertise the forced document format");
+                warn!(
+                    format = format.mime_type(),
+                    "printer does not advertise the forced document format"
+                );
             }
             format
         }
@@ -381,7 +430,6 @@ mod tests {
     use super::*;
     use crate::test_support::{self, A4, Config, FakePrinter};
 
-
     fn keyword(value: &str) -> IppValue {
         IppValue::Keyword(BoundedString::new(value).unwrap())
     }
@@ -396,7 +444,10 @@ mod tests {
         }
     }
 
-    async fn plan_for(config: Config, forced: Option<DocumentFormat>) -> Result<PrintPlan, PrintError> {
+    async fn plan_for(
+        config: Config,
+        forced: Option<DocumentFormat>,
+    ) -> Result<PrintPlan, PrintError> {
         test_support::init_tracing();
         let fake = FakePrinter::start(config).await;
         let uri: Uri = fake.uri().parse().unwrap();
@@ -411,10 +462,22 @@ mod tests {
 
     #[test]
     fn rejection_messages_include_the_printer_status_message() {
-        let with = PrintError::Rejected { status: StatusCode::ClientErrorNotPossible, message: Some("jammed".to_owned()) };
-        assert_eq!(with.to_string(), "printer rejected the request: ClientErrorNotPossible (jammed)");
-        let without = PrintError::Rejected { status: StatusCode::ServerErrorBusy, message: None };
-        assert_eq!(without.to_string(), "printer rejected the request: ServerErrorBusy");
+        let with = PrintError::Rejected {
+            status: StatusCode::ClientErrorNotPossible,
+            message: Some("jammed".to_owned()),
+        };
+        assert_eq!(
+            with.to_string(),
+            "printer rejected the request: ClientErrorNotPossible (jammed)"
+        );
+        let without = PrintError::Rejected {
+            status: StatusCode::ServerErrorBusy,
+            message: None,
+        };
+        assert_eq!(
+            without.to_string(),
+            "printer rejected the request: ServerErrorBusy"
+        );
     }
 
     #[test]
@@ -430,50 +493,110 @@ mod tests {
 
     #[test]
     fn resolutions_use_the_cross_feed_dpi() {
-        assert_eq!(as_resolution(&IppValue::Resolution { cross_feed: 600, feed: 300, units: 3 }), Some(600));
-        assert_eq!(as_resolution(&IppValue::Resolution { cross_feed: 0, feed: 0, units: 3 }), Some(1));
+        assert_eq!(
+            as_resolution(&IppValue::Resolution {
+                cross_feed: 600,
+                feed: 300,
+                units: 3
+            }),
+            Some(600)
+        );
+        assert_eq!(
+            as_resolution(&IppValue::Resolution {
+                cross_feed: 0,
+                feed: 0,
+                units: 3
+            }),
+            Some(1)
+        );
         assert_eq!(as_resolution(&IppValue::Integer(300)), None);
     }
 
     #[test]
     fn color_is_preferred_over_gray() {
         let (gray, color, other) = (keyword("sgray_8"), keyword("srgb_8"), keyword("black_1"));
-        assert!(matches!(pick_color_mode(&[&gray, &color]), Some(ColorMode::Srgb8)));
-        assert!(matches!(pick_color_mode(&[&gray, &other]), Some(ColorMode::Sgray8)));
+        assert!(matches!(
+            pick_color_mode(&[&gray, &color]),
+            Some(ColorMode::Srgb8)
+        ));
+        assert!(matches!(
+            pick_color_mode(&[&gray, &other]),
+            Some(ColorMode::Sgray8)
+        ));
         assert!(pick_color_mode(&[&other]).is_none());
     }
 
     #[tokio::test]
     async fn plans_to_send_pdf_when_the_printer_takes_it() {
-        let config = Config { formats: vec!["image/pwg-raster", "application/pdf"], ..Config::default() };
-        assert!(matches!(plan_for(config, None).await, Ok(PrintPlan::DirectPdf)));
+        let config = Config {
+            formats: vec!["image/pwg-raster", "application/pdf"],
+            ..Config::default()
+        };
+        assert!(matches!(
+            plan_for(config, None).await,
+            Ok(PrintPlan::DirectPdf)
+        ));
     }
 
     #[tokio::test]
     async fn plans_raster_at_the_printers_resolution_and_color() {
         let plan = plan_for(Config::raster_only(600, &["sgray_8", "srgb_8"]), None).await;
-        assert!(matches!(plan, Ok(PrintPlan::PwgRaster { dpi: 600, color: ColorMode::Srgb8 })), "{plan:?}");
+        assert!(
+            matches!(
+                plan,
+                Ok(PrintPlan::PwgRaster {
+                    dpi: 600,
+                    color: ColorMode::Srgb8
+                })
+            ),
+            "{plan:?}"
+        );
     }
 
     #[tokio::test]
     async fn plans_raster_with_defaults_when_the_printer_omits_details() {
-        let config = Config { formats: vec!["image/pwg-raster"], ..Config::default() };
+        let config = Config {
+            formats: vec!["image/pwg-raster"],
+            ..Config::default()
+        };
         let plan = plan_for(config, None).await;
-        assert!(matches!(plan, Ok(PrintPlan::PwgRaster { dpi: 300, color: ColorMode::Sgray8 })), "{plan:?}");
+        assert!(
+            matches!(
+                plan,
+                Ok(PrintPlan::PwgRaster {
+                    dpi: 300,
+                    color: ColorMode::Sgray8
+                })
+            ),
+            "{plan:?}"
+        );
     }
 
     #[tokio::test]
     async fn refuses_printers_without_pdf_or_pwg_raster() {
-        let config = Config { formats: vec!["image/urf"], ..Config::default() };
-        assert!(matches!(plan_for(config, None).await, Err(PrintError::UnsupportedFormat)));
+        let config = Config {
+            formats: vec!["image/urf"],
+            ..Config::default()
+        };
+        assert!(matches!(
+            plan_for(config, None).await,
+            Err(PrintError::UnsupportedFormat)
+        ));
     }
 
     #[tokio::test]
     async fn forced_formats_are_used_even_if_not_advertised() {
         let raster = plan_for(Config::default(), Some(DocumentFormat::PwgRaster)).await;
-        assert!(matches!(raster, Ok(PrintPlan::PwgRaster { dpi: 300, .. })), "{raster:?}");
+        assert!(
+            matches!(raster, Ok(PrintPlan::PwgRaster { dpi: 300, .. })),
+            "{raster:?}"
+        );
 
-        let pdf = plan_for(Config::raster_only(300, &["srgb_8"]), Some(DocumentFormat::Pdf)).await;
+        let pdf = plan_for(
+            Config::raster_only(300, &["srgb_8"]),
+            Some(DocumentFormat::Pdf),
+        )
+        .await;
         assert!(matches!(pdf, Ok(PrintPlan::DirectPdf)));
 
         let advertised = plan_for(Config::default(), Some(DocumentFormat::Pdf)).await;
@@ -495,8 +618,14 @@ mod tests {
             other => panic!("expected a rejection, got {other:?}"),
         }
 
-        let offline = Config { online: false, ..Config::default() };
-        assert!(matches!(plan_for(offline, None).await, Err(PrintError::Ipp(_))));
+        let offline = Config {
+            online: false,
+            ..Config::default()
+        };
+        assert!(matches!(
+            plan_for(offline, None).await,
+            Err(PrintError::Ipp(_))
+        ));
     }
 
     #[tokio::test]
@@ -506,7 +635,15 @@ mod tests {
         let uri: Uri = fake.uri().parse().unwrap();
         let client = AsyncIppClient::new(uri.clone());
 
-        let submitted = submit(&client, uri, Bytes::from_static(b"%PDF"), DocumentFormat::Pdf, "report.pdf").await.unwrap();
+        let submitted = submit(
+            &client,
+            uri,
+            Bytes::from_static(b"%PDF"),
+            DocumentFormat::Pdf,
+            "report.pdf",
+        )
+        .await
+        .unwrap();
 
         assert_eq!(submitted.status, StatusCode::SuccessfulOk);
         assert_eq!(submitted.job_id, Some(42));
@@ -516,9 +653,15 @@ mod tests {
         let jobs = fake.print_jobs();
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].document, b"%PDF");
-        assert_eq!(jobs[0].attr("document-format").as_deref(), Some("application/pdf"));
+        assert_eq!(
+            jobs[0].attr("document-format").as_deref(),
+            Some("application/pdf")
+        );
         assert_eq!(jobs[0].attr("job-name").as_deref(), Some("report.pdf"));
-        assert_eq!(jobs[0].attr("requesting-user-name").as_deref(), Some("inkdrop"));
+        assert_eq!(
+            jobs[0].attr("requesting-user-name").as_deref(),
+            Some("inkdrop")
+        );
     }
 
     #[tokio::test]
@@ -526,7 +669,15 @@ mod tests {
         let fake = FakePrinter::start(Config::default()).await;
         let uri: Uri = fake.uri().parse().unwrap();
         let client = AsyncIppClient::new(uri.clone());
-        let send = || submit(&client, uri.clone(), Bytes::new(), DocumentFormat::PwgRaster, "t");
+        let send = || {
+            submit(
+                &client,
+                uri.clone(),
+                Bytes::new(),
+                DocumentFormat::PwgRaster,
+                "t",
+            )
+        };
 
         fake.configure(|c| {
             c.job_state = Some(IppValue::Enum(99));
@@ -537,7 +688,10 @@ mod tests {
         assert_eq!(unknown.job_state_reasons, ["job-incoming", "job-queued"]);
 
         fake.configure(|c| c.job_state = Some(keyword("processing")));
-        assert_eq!(send().await.unwrap().job_state.as_deref(), Some("processing"));
+        assert_eq!(
+            send().await.unwrap().job_state.as_deref(),
+            Some("processing")
+        );
 
         fake.configure(|c| {
             c.job_id = None;
@@ -557,10 +711,20 @@ mod tests {
         })
         .await;
         let uri: Uri = fake.uri().parse().unwrap();
-        let result = submit(&AsyncIppClient::new(uri.clone()), uri, Bytes::new(), DocumentFormat::Pdf, "t").await;
+        let result = submit(
+            &AsyncIppClient::new(uri.clone()),
+            uri,
+            Bytes::new(),
+            DocumentFormat::Pdf,
+            "t",
+        )
+        .await;
         assert!(matches!(
             result,
-            Err(PrintError::Rejected { status: StatusCode::ClientErrorDocumentFormatNotSupported, message: None })
+            Err(PrintError::Rejected {
+                status: StatusCode::ClientErrorDocumentFormatNotSupported,
+                message: None
+            })
         ));
     }
 
@@ -574,7 +738,10 @@ mod tests {
     #[test]
     fn render_rasterizes_for_pwg_raster() {
         let pdf = Bytes::from(test_support::pdf(&[A4, A4]));
-        let plan = PrintPlan::PwgRaster { dpi: 36, color: ColorMode::Sgray8 };
+        let plan = PrintPlan::PwgRaster {
+            dpi: 36,
+            color: ColorMode::Sgray8,
+        };
 
         let (payload, format) = render(&plan, pdf).unwrap();
 
@@ -591,7 +758,9 @@ mod tests {
         let fake = FakePrinter::start(Config::default()).await;
         let pdf = Bytes::from(test_support::pdf(&[A4]));
 
-        print_pdf(&printer_at(&fake, vec!["PDF"]), "doc.pdf", pdf.clone()).await.unwrap();
+        print_pdf(&printer_at(&fake, vec!["PDF"]), "doc.pdf", pdf.clone())
+            .await
+            .unwrap();
 
         let jobs = fake.print_jobs();
         assert_eq!(jobs.len(), 1);
@@ -602,18 +771,29 @@ mod tests {
     async fn print_pdf_converts_for_raster_printers() {
         let fake = FakePrinter::start(Config::raster_only(72, &["srgb_8"])).await;
 
-        print_pdf(&printer_at(&fake, vec!["PWG-Raster"]), "doc.pdf", Bytes::from(test_support::pdf(&[A4])))
-            .await
-            .unwrap();
+        print_pdf(
+            &printer_at(&fake, vec!["PWG-Raster"]),
+            "doc.pdf",
+            Bytes::from(test_support::pdf(&[A4])),
+        )
+        .await
+        .unwrap();
 
         let jobs = fake.print_jobs();
-        assert_eq!(jobs[0].attr("document-format").as_deref(), Some("image/pwg-raster"));
+        assert_eq!(
+            jobs[0].attr("document-format").as_deref(),
+            Some("image/pwg-raster")
+        );
         assert_eq!(&jobs[0].document[..4], b"RaS2");
     }
 
     #[tokio::test]
     async fn print_pdf_fails_for_unsupported_printers() {
-        let fake = FakePrinter::start(Config { formats: vec!["image/urf"], ..Config::default() }).await;
+        let fake = FakePrinter::start(Config {
+            formats: vec!["image/urf"],
+            ..Config::default()
+        })
+        .await;
         let result = print_pdf(&printer_at(&fake, vec!["URF"]), "doc.pdf", Bytes::new()).await;
         assert!(matches!(result, Err(PrintError::UnsupportedFormat)));
         assert!(fake.print_jobs().is_empty());
@@ -636,7 +816,12 @@ mod tests {
 
     #[tokio::test]
     async fn probe_falls_back_to_printer_name_and_skips_blank_values() {
-        let fake = FakePrinter::start(Config { printer_info: Some(""), model: None, ..Config::default() }).await;
+        let fake = FakePrinter::start(Config {
+            printer_info: Some(""),
+            model: None,
+            ..Config::default()
+        })
+        .await;
         let info = probe_printer(&fake.uri().parse().unwrap()).await.unwrap();
         assert_eq!(info.name.as_deref(), Some("fake-printer"));
         assert_eq!(info.model, None);
@@ -645,7 +830,13 @@ mod tests {
             c.printer_info = None;
             c.printer_name = None;
         });
-        assert_eq!(probe_printer(&fake.uri().parse().unwrap()).await.unwrap().name, None);
+        assert_eq!(
+            probe_printer(&fake.uri().parse().unwrap())
+                .await
+                .unwrap()
+                .name,
+            None
+        );
     }
 
     #[tokio::test]
@@ -656,7 +847,13 @@ mod tests {
         })
         .await;
         let result = probe_printer(&fake.uri().parse().unwrap()).await;
-        assert!(matches!(result, Err(PrintError::Rejected { status: StatusCode::ClientErrorNotAuthorized, .. })));
+        assert!(matches!(
+            result,
+            Err(PrintError::Rejected {
+                status: StatusCode::ClientErrorNotAuthorized,
+                ..
+            })
+        ));
     }
 
     #[tokio::test]
@@ -678,12 +875,17 @@ mod tests {
 
     #[test]
     fn text_values_render_for_status_messages() {
-        let mut response = IppRequestResponse::new_response(IppVersion::v1_1(), StatusCode::SuccessfulOk, 1).unwrap();
+        let mut response =
+            IppRequestResponse::new_response(IppVersion::v1_1(), StatusCode::SuccessfulOk, 1)
+                .unwrap();
         assert_eq!(status_message(&response), None);
         response.attributes_mut().add(
             DelimiterTag::OperationAttributes,
-            IppAttribute::with_name("status-message", IppValue::TextWithoutLanguage(IppTextValue::new("ok").unwrap()))
-                .unwrap(),
+            IppAttribute::with_name(
+                "status-message",
+                IppValue::TextWithoutLanguage(IppTextValue::new("ok").unwrap()),
+            )
+            .unwrap(),
         );
         assert_eq!(status_message(&response).as_deref(), Some("ok"));
     }

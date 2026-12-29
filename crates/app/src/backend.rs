@@ -34,7 +34,9 @@ impl Backend {
     /// # Errors
     ///
     /// If the tokio runtime can't be created.
-    pub fn start(configured: Vec<String>) -> io::Result<(Backend, UnboundedReceiver<Vec<PrinterView>>)> {
+    pub fn start(
+        configured: Vec<String>,
+    ) -> io::Result<(Backend, UnboundedReceiver<Vec<PrinterView>>)> {
         let runtime = Runtime::new()?;
         let (registry, _) = watch::channel(HashMap::new());
         let monitor = {
@@ -46,7 +48,11 @@ impl Backend {
         Ok(Backend::from_parts(runtime, registry, monitor))
     }
 
-    fn from_parts(runtime: Runtime, registry: Registry, monitor: Monitor) -> (Backend, UnboundedReceiver<Vec<PrinterView>>) {
+    fn from_parts(
+        runtime: Runtime,
+        registry: Registry,
+        monitor: Monitor,
+    ) -> (Backend, UnboundedReceiver<Vec<PrinterView>>) {
         let (sender, receiver) = mpsc::unbounded();
         let mut printers = registry.subscribe();
         let mut statuses = monitor.statuses().subscribe();
@@ -66,7 +72,14 @@ impl Backend {
                 }
             }
         });
-        (Backend { runtime: Arc::new(runtime), registry, monitor }, receiver)
+        (
+            Backend {
+                runtime: Arc::new(runtime),
+                registry,
+                monitor,
+            },
+            receiver,
+        )
     }
 
     /// Print the PDF `document` on the printer `printer_id`, as a job titled
@@ -75,11 +88,20 @@ impl Backend {
     /// Resolves to the printer's `job-id`, if it gave one, or text fit
     /// to show the user explaining the failure. The returned future needs no
     /// tokio context, so any executor can poll it.
-    pub fn print(&self, printer_id: String, title: String, document: Bytes) -> impl Future<Output = Result<Option<i32>, String>> + use<> {
+    pub fn print(
+        &self,
+        printer_id: String,
+        title: String,
+        document: Bytes,
+    ) -> impl Future<Output = Result<Option<i32>, String>> + use<> {
         let registry = self.registry.clone();
         let monitor = self.monitor.clone();
         let job = self.runtime.spawn(async move {
-            let printer = registry.borrow().get(&printer_id).cloned().ok_or("Printer not found")?;
+            let printer = registry
+                .borrow()
+                .get(&printer_id)
+                .cloned()
+                .ok_or("Printer not found")?;
             match printing::print_pdf(&printer, &title, document).await {
                 Ok(submitted) => {
                     if let Some(job_id) = submitted.job_id {
@@ -87,14 +109,19 @@ impl Backend {
                     }
                     Ok(submitted.job_id)
                 }
-                Err(PrintError::UnsupportedFormat) => Err("Printer no longer supports PDF".to_owned()),
+                Err(PrintError::UnsupportedFormat) => {
+                    Err("Printer no longer supports PDF".to_owned())
+                }
                 Err(err) => {
                     tracing::error!(%title, error = %err, "print job failed");
                     Err("Printer rejected the job".to_owned())
                 }
             }
         });
-        async move { job.await.unwrap_or_else(|_| Err("Printing failed".to_owned())) }
+        async move {
+            job.await
+                .unwrap_or_else(|_| Err("Printing failed".to_owned()))
+        }
     }
 }
 
@@ -119,7 +146,9 @@ mod tests {
 
     /// Run `test` on a fresh backend's own runtime, which is then dropped
     /// outside any async context, as a runtime must be.
-    fn with_backend<F: Future<Output = ()>>(test: impl FnOnce(Backend, UnboundedReceiver<Vec<PrinterView>>) -> F) {
+    fn with_backend<F: Future<Output = ()>>(
+        test: impl FnOnce(Backend, UnboundedReceiver<Vec<PrinterView>>) -> F,
+    ) {
         let runtime = Runtime::new().unwrap();
         let registry = watch::channel(HashMap::new()).0;
         let monitor = {
@@ -165,7 +194,11 @@ mod tests {
             list(&backend, offline_printer("p", "Office"));
             loop {
                 let listed = next(&mut updates).await;
-                if listed.first().and_then(|view| view.status.as_ref()).is_some_and(|status| status.state == "unreachable") {
+                if listed
+                    .first()
+                    .and_then(|view| view.status.as_ref())
+                    .is_some_and(|status| status.state == "unreachable")
+                {
                     break;
                 }
             }
@@ -175,7 +208,9 @@ mod tests {
     #[test]
     fn printing_to_an_unknown_printer_fails_with_a_message() {
         with_backend(async |backend, _updates| {
-            let result = backend.print("nobody".to_owned(), "a.pdf".to_owned(), Bytes::new()).await;
+            let result = backend
+                .print("nobody".to_owned(), "a.pdf".to_owned(), Bytes::new())
+                .await;
             assert_eq!(result, Err("Printer not found".to_owned()));
         });
     }
@@ -184,7 +219,9 @@ mod tests {
     fn printing_to_a_printer_that_does_not_answer_fails_with_a_message() {
         with_backend(async |backend, _updates| {
             list(&backend, offline_printer("p", "Office"));
-            let result = backend.print("p".to_owned(), "a.pdf".to_owned(), Bytes::new()).await;
+            let result = backend
+                .print("p".to_owned(), "a.pdf".to_owned(), Bytes::new())
+                .await;
             assert_eq!(result, Err("Printer rejected the job".to_owned()));
         });
     }

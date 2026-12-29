@@ -96,7 +96,10 @@ pub fn describe_reason(reason: &str) -> Option<String> {
 /// shown instead.
 pub fn describe_state(status: Option<&PrinterStatus>) -> StateSummary {
     let Some(status) = status else {
-        return StateSummary { text: String::new(), alert: None };
+        return StateSummary {
+            text: String::new(),
+            alert: None,
+        };
     };
     let name = match status.state {
         "idle" => "Ready",
@@ -105,7 +108,11 @@ pub fn describe_state(status: Option<&PrinterStatus>) -> StateSummary {
         "unreachable" => "Not responding",
         other => other,
     };
-    let reasons: Vec<String> = status.reasons.iter().filter_map(|reason| describe_reason(reason)).collect();
+    let reasons: Vec<String> = status
+        .reasons
+        .iter()
+        .filter_map(|reason| describe_reason(reason))
+        .collect();
     let detail = if reasons.is_empty() {
         status.message.clone().filter(|_| status.state == "stopped")
     } else {
@@ -150,7 +157,11 @@ pub fn ordinal(n: usize) -> String {
 /// Returns `None` if the status doesn't mention the job yet.
 pub fn describe_job(status: Option<&PrinterStatus>, job_id: i32) -> Option<JobProgress> {
     let status = status?;
-    let progress = |text: &str, outcome, finished| JobProgress { text: text.to_owned(), outcome, finished };
+    let progress = |text: &str, outcome, finished| JobProgress {
+        text: text.to_owned(),
+        outcome,
+        finished,
+    };
 
     if let Some(position) = status.jobs.iter().position(|job| job.id == job_id) {
         let queued = status.queued.max(status.jobs.len());
@@ -158,7 +169,11 @@ pub fn describe_job(status: Option<&PrinterStatus>, job_id: i32) -> Option<JobPr
             "processing" => progress("Printing your job", Outcome::Success, false),
             "pending-held" => progress("Your job is on hold", Outcome::Waiting, false),
             "processing-stopped" => progress("Your job has stopped", Outcome::Waiting, false),
-            _ => progress(&format!("Your job: {} of {queued}", ordinal(position + 1)), Outcome::Success, false),
+            _ => progress(
+                &format!("Your job: {} of {queued}", ordinal(position + 1)),
+                Outcome::Success,
+                false,
+            ),
         };
         return Some(result);
     }
@@ -179,7 +194,14 @@ mod tests {
     use crate::status::Job;
 
     fn status(state: &'static str) -> PrinterStatus {
-        PrinterStatus { state, reasons: vec![], message: None, queued: 0, jobs: vec![], finished: vec![] }
+        PrinterStatus {
+            state,
+            reasons: vec![],
+            message: None,
+            queued: 0,
+            jobs: vec![],
+            finished: vec![],
+        }
     }
 
     fn job(id: i32, state: &'static str) -> Job {
@@ -187,15 +209,28 @@ mod tests {
     }
 
     fn queue(state: &'static str) -> PrinterStatus {
-        PrinterStatus { queued: 3, jobs: vec![job(5, "processing"), job(7, state), job(9, "pending")], ..status("processing") }
+        PrinterStatus {
+            queued: 3,
+            jobs: vec![job(5, "processing"), job(7, state), job(9, "pending")],
+            ..status("processing")
+        }
     }
 
     #[test]
     fn reasons_are_described_without_their_severity() {
-        assert_eq!(describe_reason("media-empty-error").as_deref(), Some("out of paper"));
-        assert_eq!(describe_reason("toner-low-warning").as_deref(), Some("toner low"));
+        assert_eq!(
+            describe_reason("media-empty-error").as_deref(),
+            Some("out of paper")
+        );
+        assert_eq!(
+            describe_reason("toner-low-warning").as_deref(),
+            Some("toner low")
+        );
         assert_eq!(describe_reason("paused").as_deref(), Some("paused"));
-        assert_eq!(describe_reason("interpreter-resource-unavailable-error").as_deref(), Some("interpreter resource unavailable"));
+        assert_eq!(
+            describe_reason("interpreter-resource-unavailable-error").as_deref(),
+            Some("interpreter resource unavailable")
+        );
     }
 
     #[test]
@@ -206,37 +241,73 @@ mod tests {
 
     #[test]
     fn an_unknown_state_is_empty() {
-        assert_eq!(describe_state(None), StateSummary { text: String::new(), alert: None });
+        assert_eq!(
+            describe_state(None),
+            StateSummary {
+                text: String::new(),
+                alert: None
+            }
+        );
     }
 
     #[test]
     fn states_are_named() {
-        assert_eq!(describe_state(Some(&status("idle"))), StateSummary { text: "Ready".to_owned(), alert: None });
-        assert_eq!(describe_state(Some(&status("warming-up"))).text, "warming-up");
+        assert_eq!(
+            describe_state(Some(&status("idle"))),
+            StateSummary {
+                text: "Ready".to_owned(),
+                alert: None
+            }
+        );
+        assert_eq!(
+            describe_state(Some(&status("warming-up"))).text,
+            "warming-up"
+        );
         let unreachable = describe_state(Some(&status("unreachable")));
-        assert_eq!((unreachable.text.as_str(), unreachable.alert), ("Not responding", Some(Alert::Unreachable)));
+        assert_eq!(
+            (unreachable.text.as_str(), unreachable.alert),
+            ("Not responding", Some(Alert::Unreachable))
+        );
     }
 
     #[test]
     fn reasons_are_joined_and_informational_ones_dropped() {
-        let busy = PrinterStatus { reasons: vec!["toner-low-warning".to_owned(), "other-report".to_owned()], ..status("processing") };
+        let busy = PrinterStatus {
+            reasons: vec!["toner-low-warning".to_owned(), "other-report".to_owned()],
+            ..status("processing")
+        };
         assert_eq!(describe_state(Some(&busy)).text, "Printing: toner low");
-        let stopped = PrinterStatus { reasons: vec!["media-jam-error".to_owned(), "cover-open-error".to_owned()], ..status("stopped") };
+        let stopped = PrinterStatus {
+            reasons: vec!["media-jam-error".to_owned(), "cover-open-error".to_owned()],
+            ..status("stopped")
+        };
         let summary = describe_state(Some(&stopped));
-        assert_eq!((summary.text.as_str(), summary.alert), ("Stopped: paper jam, cover open", Some(Alert::Stopped)));
+        assert_eq!(
+            (summary.text.as_str(), summary.alert),
+            ("Stopped: paper jam, cover open", Some(Alert::Stopped))
+        );
     }
 
     #[test]
     fn a_stopped_printer_without_reasons_gives_its_message() {
-        let with_message = |state| PrinterStatus { message: Some("Call for service".to_owned()), ..status(state) };
-        assert_eq!(describe_state(Some(&with_message("stopped"))).text, "Stopped: Call for service");
+        let with_message = |state| PrinterStatus {
+            message: Some("Call for service".to_owned()),
+            ..status(state)
+        };
+        assert_eq!(
+            describe_state(Some(&with_message("stopped"))).text,
+            "Stopped: Call for service"
+        );
         assert_eq!(describe_state(Some(&with_message("idle"))).text, "Ready");
         assert_eq!(describe_state(Some(&status("stopped"))).text, "Stopped");
     }
 
     #[test]
     fn the_queue_is_counted() {
-        let queued = |queued| PrinterStatus { queued, ..status("idle") };
+        let queued = |queued| PrinterStatus {
+            queued,
+            ..status("idle")
+        };
         assert_eq!(describe_queue(None), "");
         assert_eq!(describe_queue(Some(&queued(0))), "");
         assert_eq!(describe_queue(Some(&queued(1))), "1 job queued");
@@ -245,33 +316,76 @@ mod tests {
 
     #[test]
     fn ordinals_follow_english() {
-        let result: Vec<String> = [1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 101, 111].into_iter().map(ordinal).collect();
-        assert_eq!(result, ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "101st", "111th"]);
+        let result: Vec<String> = [1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 101, 111]
+            .into_iter()
+            .map(ordinal)
+            .collect();
+        assert_eq!(
+            result,
+            [
+                "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd",
+                "101st", "111th"
+            ]
+        );
     }
 
     #[test]
     fn a_queued_job_shows_its_place() {
         let result = describe_job(Some(&queue("pending")), 7).unwrap();
-        assert_eq!(result, JobProgress { text: "Your job: 2nd of 3".to_owned(), outcome: Outcome::Success, finished: false });
-        let alone = PrinterStatus { jobs: vec![job(7, "pending")], ..status("idle") };
-        assert_eq!(describe_job(Some(&alone), 7).unwrap().text, "Your job: 1st of 1");
+        assert_eq!(
+            result,
+            JobProgress {
+                text: "Your job: 2nd of 3".to_owned(),
+                outcome: Outcome::Success,
+                finished: false
+            }
+        );
+        let alone = PrinterStatus {
+            jobs: vec![job(7, "pending")],
+            ..status("idle")
+        };
+        assert_eq!(
+            describe_job(Some(&alone), 7).unwrap().text,
+            "Your job: 1st of 1"
+        );
     }
 
     #[test]
     fn a_job_in_a_special_state_says_so() {
-        assert_eq!(describe_job(Some(&queue("processing")), 7).unwrap().text, "Printing your job");
+        assert_eq!(
+            describe_job(Some(&queue("processing")), 7).unwrap().text,
+            "Printing your job"
+        );
         let held = describe_job(Some(&queue("pending-held")), 7).unwrap();
-        assert_eq!((held.text.as_str(), held.outcome), ("Your job is on hold", Outcome::Waiting));
-        assert_eq!(describe_job(Some(&queue("processing-stopped")), 7).unwrap().text, "Your job has stopped");
+        assert_eq!(
+            (held.text.as_str(), held.outcome),
+            ("Your job is on hold", Outcome::Waiting)
+        );
+        assert_eq!(
+            describe_job(Some(&queue("processing-stopped")), 7)
+                .unwrap()
+                .text,
+            "Your job has stopped"
+        );
     }
 
     #[test]
     fn a_finished_job_reports_how_it_ended() {
         let finished = |state| {
-            let status = PrinterStatus { finished: vec![job(7, state)], ..status("idle") };
+            let status = PrinterStatus {
+                finished: vec![job(7, state)],
+                ..status("idle")
+            };
             describe_job(Some(&status), 7).unwrap()
         };
-        assert_eq!(finished("completed"), JobProgress { text: "Printed".to_owned(), outcome: Outcome::Success, finished: true });
+        assert_eq!(
+            finished("completed"),
+            JobProgress {
+                text: "Printed".to_owned(),
+                outcome: Outcome::Success,
+                finished: true
+            }
+        );
         assert_eq!(finished("canceled").outcome, Outcome::Failure);
         assert_eq!(finished("aborted").text, "Your job failed");
         assert_eq!(finished("canceled").text, "Your job was cancelled");

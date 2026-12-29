@@ -94,7 +94,9 @@ const CONFIGURED_PROBE_INTERVAL: Duration = Duration::from_secs(10);
 pub fn spawn_configured(uris: Vec<String>, registry: Registry) {
     for uri in uris {
         let registry = registry.clone();
-        tokio::spawn(async move { watch_configured(uri, registry, CONFIGURED_PROBE_INTERVAL).await });
+        tokio::spawn(
+            async move { watch_configured(uri, registry, CONFIGURED_PROBE_INTERVAL).await },
+        );
     }
 }
 
@@ -135,21 +137,29 @@ async fn watch_configured(uri: String, registry: Registry, probe_interval: Durat
 }
 
 async fn configured_printer(uri: &Uri, id: String) -> Result<Printer, String> {
-    let info = crate::printing::probe_printer(uri).await.map_err(|err| err.to_string())?;
+    let info = crate::printing::probe_printer(uri)
+        .await
+        .map_err(|err| err.to_string())?;
     if info.formats.is_empty() {
         return Err("printer does not handle a supported format".to_owned());
     }
 
     Ok(Printer {
         id,
-        name: info.name.unwrap_or_else(|| uri.host().unwrap_or_default().to_owned()),
+        name: info
+            .name
+            .unwrap_or_else(|| uri.host().unwrap_or_default().to_owned()),
         uri: uri.clone(),
         model: info.model,
         formats: info.formats,
     })
 }
 
-async fn browse(service_type: &'static str, registry: Registry, merge_state: MergeState) -> Result<(), mdns_sd::Error> {
+async fn browse(
+    service_type: &'static str,
+    registry: Registry,
+    merge_state: MergeState,
+) -> Result<(), mdns_sd::Error> {
     let secure = service_type == IPPS_SERVICE;
     let daemon = ServiceDaemon::new()?;
     let receiver = daemon.browse(service_type)?;
@@ -241,7 +251,13 @@ fn handle_resolved(
     Some((fullname, id))
 }
 
-fn upsert_transport(id: String, secure: bool, printer: Printer, registry: &Registry, merge_state: &MergeState) {
+fn upsert_transport(
+    id: String,
+    secure: bool,
+    printer: Printer,
+    registry: &Registry,
+    merge_state: &MergeState,
+) {
     let best = {
         let mut state = merge_state.lock().unwrap();
         let slots = state.entry(id.clone()).or_default();
@@ -286,7 +302,11 @@ fn apply_best(id: String, best: Option<Printer>, registry: &Registry) {
     });
 }
 
-fn build_printer(info: &ResolvedService, id: String, formats: Vec<&'static str>) -> Option<Printer> {
+fn build_printer(
+    info: &ResolvedService,
+    id: String,
+    formats: Vec<&'static str>,
+) -> Option<Printer> {
     let ip = info
         .addresses
         .iter()
@@ -295,7 +315,10 @@ fn build_printer(info: &ResolvedService, id: String, formats: Vec<&'static str>)
         .to_ip_addr();
 
     // The TXT "rp" key is the resource path without its leading slash.
-    let resource_path = info.txt_properties.get_property_val_str("rp").unwrap_or("ipp/print");
+    let resource_path = info
+        .txt_properties
+        .get_property_val_str("rp")
+        .unwrap_or("ipp/print");
 
     // SocketAddr brackets IPv6 addresses, as the URI authority requires.
     let uri = Uri::builder()
@@ -306,7 +329,10 @@ fn build_printer(info: &ResolvedService, id: String, formats: Vec<&'static str>)
         .ok()?;
 
     let name = display_name(&info.fullname);
-    let model = info.txt_properties.get_property_val_str("ty").map(str::to_owned);
+    let model = info
+        .txt_properties
+        .get_property_val_str("ty")
+        .map(str::to_owned);
 
     Some(Printer {
         id,
@@ -344,12 +370,28 @@ mod tests {
 
     const WAIT: Duration = Duration::from_secs(5);
 
-    fn resolved(ty: &str, name: &str, host: &str, ips: &str, port: u16, txt: &[(&str, &str)]) -> ResolvedService {
-        ServiceInfo::new(ty, name, host, ips, port, txt).unwrap().as_resolved_service()
+    fn resolved(
+        ty: &str,
+        name: &str,
+        host: &str,
+        ips: &str,
+        port: u16,
+        txt: &[(&str, &str)],
+    ) -> ResolvedService {
+        ServiceInfo::new(ty, name, host, ips, port, txt)
+            .unwrap()
+            .as_resolved_service()
     }
 
     fn office(ty: &str, port: u16, txt: &[(&str, &str)]) -> ResolvedService {
-        resolved(ty, "Office Printer", "office.local.", "192.168.1.20", port, txt)
+        resolved(
+            ty,
+            "Office Printer",
+            "office.local.",
+            "192.168.1.20",
+            port,
+            txt,
+        )
     }
 
     fn new_registry() -> Registry {
@@ -357,7 +399,10 @@ mod tests {
     }
 
     /// Wait until the registry satisfies `condition`, failing after [`WAIT`].
-    async fn wait_until(registry: &Registry, condition: impl FnMut(&HashMap<String, Printer>) -> bool) {
+    async fn wait_until(
+        registry: &Registry,
+        condition: impl FnMut(&HashMap<String, Printer>) -> bool,
+    ) {
         let mut receiver = registry.subscribe();
         tokio::time::timeout(WAIT, receiver.wait_for(condition))
             .await
@@ -366,7 +411,12 @@ mod tests {
     }
 
     /// Process `events` as one browse task would, returning its fullname map.
-    fn feed(events: Vec<ServiceEvent>, secure: bool, registry: &Registry, merge: &MergeState) -> HashMap<String, String> {
+    fn feed(
+        events: Vec<ServiceEvent>,
+        secure: bool,
+        registry: &Registry,
+        merge: &MergeState,
+    ) -> HashMap<String, String> {
         let mut fullname_to_id = HashMap::new();
         for event in events {
             handle_event(event, secure, &mut fullname_to_id, registry, merge);
@@ -382,7 +432,10 @@ mod tests {
 
     #[test]
     fn display_name_is_the_instance_name() {
-        assert_eq!(display_name("Cheap HP Printer._ipp._tcp.local."), "Cheap HP Printer");
+        assert_eq!(
+            display_name("Cheap HP Printer._ipp._tcp.local."),
+            "Cheap HP Printer"
+        );
         assert_eq!(display_name("bare"), "bare");
     }
 
@@ -390,29 +443,51 @@ mod tests {
     fn merged_ids_match_across_transports_but_not_hosts() {
         let ipp = office(IPP_SERVICE, 631, &[]);
         let ipps = office(IPPS_SERVICE, 443, &[]);
-        let elsewhere = resolved(IPP_SERVICE, "Office Printer", "attic.local.", "192.168.1.21", 631, &[]);
+        let elsewhere = resolved(
+            IPP_SERVICE,
+            "Office Printer",
+            "attic.local.",
+            "192.168.1.21",
+            631,
+            &[],
+        );
         assert_eq!(merged_id(&ipp), merged_id(&ipps));
         assert_ne!(merged_id(&ipp), merged_id(&elsewhere));
     }
 
     #[test]
     fn builds_printers_from_resolved_services() {
-        let info = resolved(IPP_SERVICE, "Office Printer", "office.local.", "fe80::1,192.168.1.20", 631, &[
-            ("rp", "ipp/print"),
-            ("ty", "LaserJet 9000"),
-        ]);
+        let info = resolved(
+            IPP_SERVICE,
+            "Office Printer",
+            "office.local.",
+            "fe80::1,192.168.1.20",
+            631,
+            &[("rp", "ipp/print"), ("ty", "LaserJet 9000")],
+        );
         let printer = build_printer(&info, "id".to_owned(), vec!["PDF"]).unwrap();
-        assert_eq!(printer.uri, "ipp://192.168.1.20:631/ipp/print", "IPv4 preferred");
+        assert_eq!(
+            printer.uri, "ipp://192.168.1.20:631/ipp/print",
+            "IPv4 preferred"
+        );
         assert_eq!(printer.name, "Office Printer");
         assert_eq!(printer.model.as_deref(), Some("LaserJet 9000"));
         assert_eq!(printer.formats, ["PDF"]);
 
-        let ipv6 = resolved(IPP_SERVICE, "P", "p.local.", "fe80::1", 8631, &[("rp", "/printers/q")]);
+        let ipv6 = resolved(
+            IPP_SERVICE,
+            "P",
+            "p.local.",
+            "fe80::1",
+            8631,
+            &[("rp", "/printers/q")],
+        );
         let printer = build_printer(&ipv6, "id".to_owned(), Vec::new()).unwrap();
         assert_eq!(printer.uri, "ipp://[fe80::1]:8631/printers/q");
         assert_eq!(printer.model, None);
 
-        let default_path = build_printer(&office(IPP_SERVICE, 631, &[]), "id".to_owned(), Vec::new()).unwrap();
+        let default_path =
+            build_printer(&office(IPP_SERVICE, 631, &[]), "id".to_owned(), Vec::new()).unwrap();
         assert_eq!(default_path.uri.path(), "/ipp/print");
 
         let no_address = resolved(IPP_SERVICE, "P", "p.local.", "", 631, &[]);
@@ -423,14 +498,26 @@ mod tests {
     fn pdl_listing_a_supported_format_adds_the_printer() {
         test_support::init_tracing();
         let (registry, merge) = (new_registry(), MergeState::default());
-        let info = office(IPP_SERVICE, 631, &[("pdl", "application/octet-stream, image/urf,application/pdf")]);
+        let info = office(
+            IPP_SERVICE,
+            631,
+            &[("pdl", "application/octet-stream, image/urf,application/pdf")],
+        );
 
-        let tracked = feed(vec![ServiceEvent::ServiceResolved(Box::new(info))], false, &registry, &merge);
+        let tracked = feed(
+            vec![ServiceEvent::ServiceResolved(Box::new(info))],
+            false,
+            &registry,
+            &merge,
+        );
 
         let printer = only_printer(&registry);
         assert_eq!(printer.formats, ["PDF", "URF"]);
         assert_eq!(printer.uri, "ipp://192.168.1.20:631/ipp/print");
-        assert_eq!(tracked.get("Office Printer._ipp._tcp.local."), Some(&printer.id));
+        assert_eq!(
+            tracked.get("Office Printer._ipp._tcp.local."),
+            Some(&printer.id)
+        );
     }
 
     #[test]
@@ -440,7 +527,10 @@ mod tests {
         let unsupported = office(IPP_SERVICE, 631, &[("pdl", "application/postscript")]);
 
         let tracked = feed(
-            vec![ServiceEvent::ServiceResolved(Box::new(supported)), ServiceEvent::ServiceResolved(Box::new(unsupported))],
+            vec![
+                ServiceEvent::ServiceResolved(Box::new(supported)),
+                ServiceEvent::ServiceResolved(Box::new(unsupported)),
+            ],
             false,
             &registry,
             &merge,
@@ -454,8 +544,20 @@ mod tests {
     #[test]
     fn services_without_an_address_are_ignored() {
         let (registry, merge) = (new_registry(), MergeState::default());
-        let info = resolved(IPP_SERVICE, "P", "p.local.", "", 631, &[("pdl", "application/pdf")]);
-        let tracked = feed(vec![ServiceEvent::ServiceResolved(Box::new(info))], false, &registry, &merge);
+        let info = resolved(
+            IPP_SERVICE,
+            "P",
+            "p.local.",
+            "",
+            631,
+            &[("pdl", "application/pdf")],
+        );
+        let tracked = feed(
+            vec![ServiceEvent::ServiceResolved(Box::new(info))],
+            false,
+            &registry,
+            &merge,
+        );
         assert!(registry.borrow().is_empty());
         assert!(tracked.is_empty());
     }
@@ -464,9 +566,21 @@ mod tests {
     async fn printers_without_pdl_are_probed_over_ipp() {
         let fake = FakePrinter::start(Config::raster_only(300, &["srgb_8"])).await;
         let (registry, merge) = (new_registry(), MergeState::default());
-        let info = resolved(IPP_SERVICE, "Quiet", "quiet.local.", "127.0.0.1", fake.port(), &[("rp", "ipp/print")]);
+        let info = resolved(
+            IPP_SERVICE,
+            "Quiet",
+            "quiet.local.",
+            "127.0.0.1",
+            fake.port(),
+            &[("rp", "ipp/print")],
+        );
 
-        feed(vec![ServiceEvent::ServiceResolved(Box::new(info))], false, &registry, &merge);
+        feed(
+            vec![ServiceEvent::ServiceResolved(Box::new(info))],
+            false,
+            &registry,
+            &merge,
+        );
 
         wait_until(&registry, |printers| !printers.is_empty()).await;
         assert_eq!(only_printer(&registry).formats, ["PWG-Raster"]);
@@ -475,11 +589,27 @@ mod tests {
     #[tokio::test]
     async fn probed_printers_without_a_supported_format_are_left_out() {
         test_support::init_tracing();
-        let fake = FakePrinter::start(Config { formats: vec!["application/postscript"], ..Config::default() }).await;
+        let fake = FakePrinter::start(Config {
+            formats: vec!["application/postscript"],
+            ..Config::default()
+        })
+        .await;
         let (registry, merge) = (new_registry(), MergeState::default());
-        let info = resolved(IPP_SERVICE, "PS", "ps.local.", "127.0.0.1", fake.port(), &[("pdl", "")]);
+        let info = resolved(
+            IPP_SERVICE,
+            "PS",
+            "ps.local.",
+            "127.0.0.1",
+            fake.port(),
+            &[("pdl", "")],
+        );
 
-        feed(vec![ServiceEvent::ServiceResolved(Box::new(info))], false, &registry, &merge);
+        feed(
+            vec![ServiceEvent::ServiceResolved(Box::new(info))],
+            false,
+            &registry,
+            &merge,
+        );
 
         tokio::time::timeout(WAIT, async {
             while fake.received().is_empty() {
@@ -498,29 +628,52 @@ mod tests {
         let pdl = [("pdl", "application/pdf")];
 
         let mut insecure = feed(
-            vec![ServiceEvent::ServiceResolved(Box::new(office(IPP_SERVICE, 631, &pdl)))],
+            vec![ServiceEvent::ServiceResolved(Box::new(office(
+                IPP_SERVICE,
+                631,
+                &pdl,
+            )))],
             false,
             &registry,
             &merge,
         );
         let mut secure = feed(
-            vec![ServiceEvent::ServiceResolved(Box::new(office(IPPS_SERVICE, 443, &pdl)))],
+            vec![ServiceEvent::ServiceResolved(Box::new(office(
+                IPPS_SERVICE,
+                443,
+                &pdl,
+            )))],
             true,
             &registry,
             &merge,
         );
         assert_eq!(only_printer(&registry).uri.port_u16(), Some(443));
 
-        let removed = ServiceEvent::ServiceRemoved(IPPS_SERVICE.to_owned(), "Office Printer._ipps._tcp.local.".to_owned());
+        let removed = ServiceEvent::ServiceRemoved(
+            IPPS_SERVICE.to_owned(),
+            "Office Printer._ipps._tcp.local.".to_owned(),
+        );
         handle_event(removed, true, &mut secure, &registry, &merge);
         assert_eq!(only_printer(&registry).uri.port_u16(), Some(631));
 
-        let unknown = ServiceEvent::ServiceRemoved(IPP_SERVICE.to_owned(), "Other._ipp._tcp.local.".to_owned());
+        let unknown = ServiceEvent::ServiceRemoved(
+            IPP_SERVICE.to_owned(),
+            "Other._ipp._tcp.local.".to_owned(),
+        );
         handle_event(unknown, false, &mut insecure, &registry, &merge);
-        handle_event(ServiceEvent::SearchStarted(IPP_SERVICE.to_owned()), false, &mut insecure, &registry, &merge);
+        handle_event(
+            ServiceEvent::SearchStarted(IPP_SERVICE.to_owned()),
+            false,
+            &mut insecure,
+            &registry,
+            &merge,
+        );
         assert_eq!(registry.borrow().len(), 1);
 
-        let removed = ServiceEvent::ServiceRemoved(IPP_SERVICE.to_owned(), "Office Printer._ipp._tcp.local.".to_owned());
+        let removed = ServiceEvent::ServiceRemoved(
+            IPP_SERVICE.to_owned(),
+            "Office Printer._ipp._tcp.local.".to_owned(),
+        );
         handle_event(removed, false, &mut insecure, &registry, &merge);
         assert!(registry.borrow().is_empty());
         assert!(merge.lock().unwrap().is_empty());
@@ -538,9 +691,12 @@ mod tests {
         test_support::init_tracing();
         for uri in ["http://printer/ipp/print", "ipp:/ipp/print", "not a uri"] {
             let registry = new_registry();
-            tokio::time::timeout(WAIT, watch_configured(uri.to_owned(), registry.clone(), Duration::from_millis(10)))
-                .await
-                .unwrap_or_else(|_| panic!("{uri} should be rejected immediately"));
+            tokio::time::timeout(
+                WAIT,
+                watch_configured(uri.to_owned(), registry.clone(), Duration::from_millis(10)),
+            )
+            .await
+            .unwrap_or_else(|_| panic!("{uri} should be rejected immediately"));
             assert!(registry.borrow().is_empty());
         }
     }
@@ -550,7 +706,11 @@ mod tests {
         test_support::init_tracing();
         let fake = FakePrinter::start(Config::default()).await;
         let registry = new_registry();
-        let task = tokio::spawn(watch_configured(fake.uri(), registry.clone(), Duration::from_millis(20)));
+        let task = tokio::spawn(watch_configured(
+            fake.uri(),
+            registry.clone(),
+            Duration::from_millis(20),
+        ));
 
         wait_until(&registry, |printers| !printers.is_empty()).await;
         let printer = only_printer(&registry);
@@ -581,7 +741,11 @@ mod tests {
             c.printer_name = None;
         });
         wait_until(&registry, |printers| !printers.is_empty()).await;
-        assert_eq!(only_printer(&registry).name, "127.0.0.1", "falls back to the host");
+        assert_eq!(
+            only_printer(&registry).name,
+            "127.0.0.1",
+            "falls back to the host"
+        );
 
         task.abort();
     }
