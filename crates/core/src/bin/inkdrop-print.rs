@@ -1,13 +1,13 @@
 //! Print a PDF to a given IPP printer from the command line, using the same
-//! conversion and submission code as the inkdrop server. For testing the
-//! "print this PDF to that printer" step without the web UI or mDNS.
+//! conversion and submission code as the inkdrop app. For testing the
+//! "print this PDF to that printer" step without the app or mDNS.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use bytes::Bytes;
 use clap::{ArgAction, Parser, ValueEnum};
-use inkdrop::printing::{self, DocumentFormat, PrintError, PrintPlan};
+use inkdrop_core::printing::{self, DocumentFormat, PrintError, PrintPlan};
 use ipp::prelude::*;
 use tracing_subscriber::EnvFilter;
 
@@ -55,7 +55,7 @@ async fn main() -> ExitCode {
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| EnvFilter::new(format!("inkdrop={level},inkdrop_print={level}"))),
+                .unwrap_or_else(|_| EnvFilter::new(format!("inkdrop_core={level},inkdrop_print={level}"))),
         )
         .with_writer(std::io::stderr)
         .init();
@@ -88,7 +88,7 @@ async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!(?plan, "print plan");
 
     if matches!(plan, PrintPlan::PwgRaster { .. }) {
-        inkdrop::pdf::ensure_available().map_err(|err| format!("PDFium is unavailable: {err}"))?;
+        inkdrop_core::pdf::ensure_available().map_err(|err| format!("PDFium is unavailable: {err}"))?;
     }
 
     let (payload, format) = printing::render(&plan, document)?;

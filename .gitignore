@@ -1,4 +1,4 @@
 /target
-/native
+native/
 .DS_Store
 /.docker

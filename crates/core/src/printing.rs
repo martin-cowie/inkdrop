@@ -2,7 +2,6 @@
 //! PWG-Raster if need be, and submits a Print-Job.
 
 use std::io::Cursor;
-use std::net::IpAddr;
 
 use bytes::Bytes;
 use ipp::parser::IppParseError;
@@ -87,24 +86,26 @@ pub struct Submitted {
 
 /// Print the PDF `document` on `printer` as a job titled `job_title`: ask the
 /// printer how it wants the document, convert it if necessary, and submit it
-/// as a Print-Job. Logging is tagged with `client_ip`, the uploader's address.
+/// as a Print-Job.
+///
+/// Returns what the printer said about the new job.
 ///
 /// # Errors
 ///
 /// [`PrintError::UnsupportedFormat`] if the printer takes neither PDF nor
 /// PWG-Raster, and any error from [`plan_print`], [`render`] or [`submit`].
-pub async fn print_pdf(printer: &Printer, job_title: &str, client_ip: IpAddr, document: Bytes) -> Result<(), PrintError> {
-    let span = info_span!("print", %client_ip, %job_title);
+pub async fn print_pdf(printer: &Printer, job_title: &str, document: Bytes) -> Result<Submitted, PrintError> {
+    let span = info_span!("print", %job_title);
     async {
         let uri = printer.uri.clone();
         let client = AsyncIppClient::new(uri.clone());
 
         let plan = plan_print(&client, uri.clone(), None).await?;
         let (payload, format) = render(&plan, document)?;
-        submit(&client, uri, payload, format, job_title).await?;
+        let result = submit(&client, uri, payload, format, job_title).await?;
 
-        info!("print job accepted by printer");
-        Ok(())
+        info!(job_id = ?result.job_id, "print job accepted by printer");
+        Ok(result)
     }
     .instrument(span)
     .await
@@ -317,7 +318,7 @@ pub async fn plan_print(client: &AsyncIppClient, uri: Uri, forced: Option<Docume
     Ok(PrintPlan::PwgRaster { dpi, color })
 }
 
-fn status_message(response: &IppRequestResponse) -> Option<String> {
+pub(crate) fn status_message(response: &IppRequestResponse) -> Option<String> {
     response
         .attributes()
         .first_of(DelimiterTag::OperationAttributes)
@@ -342,7 +343,7 @@ fn log_attributes(context: &str, attributes: &IppAttributes) {
 
 /// Attribute values are either a single `IppValue` or an `Array` of them;
 /// present both uniformly as a list.
-fn flatten(value: &IppValue) -> Vec<&IppValue> {
+pub(crate) fn flatten(value: &IppValue) -> Vec<&IppValue> {
     match value {
         IppValue::Array(items) => items.iter().collect(),
         other => vec![other],
@@ -375,14 +376,11 @@ fn pick_color_mode(values: &[&IppValue]) -> Option<ColorMode> {
 
 #[cfg(test)]
 mod tests {
-    use std::net::Ipv4Addr;
-
     use ipp::value::{BoundedString, IppTextValue};
 
     use super::*;
     use crate::test_support::{self, A4, Config, FakePrinter};
 
-    const CLIENT: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
     fn keyword(value: &str) -> IppValue {
         IppValue::Keyword(BoundedString::new(value).unwrap())
@@ -593,7 +591,7 @@ mod tests {
         let fake = FakePrinter::start(Config::default()).await;
         let pdf = Bytes::from(test_support::pdf(&[A4]));
 
-        print_pdf(&printer_at(&fake, vec!["PDF"]), "doc.pdf", CLIENT, pdf.clone()).await.unwrap();
+        print_pdf(&printer_at(&fake, vec!["PDF"]), "doc.pdf", pdf.clone()).await.unwrap();
 
         let jobs = fake.print_jobs();
         assert_eq!(jobs.len(), 1);
@@ -604,7 +602,7 @@ mod tests {
     async fn print_pdf_converts_for_raster_printers() {
         let fake = FakePrinter::start(Config::raster_only(72, &["srgb_8"])).await;
 
-        print_pdf(&printer_at(&fake, vec!["PWG-Raster"]), "doc.pdf", CLIENT, Bytes::from(test_support::pdf(&[A4])))
+        print_pdf(&printer_at(&fake, vec!["PWG-Raster"]), "doc.pdf", Bytes::from(test_support::pdf(&[A4])))
             .await
             .unwrap();
 
@@ -616,7 +614,7 @@ mod tests {
     #[tokio::test]
     async fn print_pdf_fails_for_unsupported_printers() {
         let fake = FakePrinter::start(Config { formats: vec!["image/urf"], ..Config::default() }).await;
-        let result = print_pdf(&printer_at(&fake, vec!["URF"]), "doc.pdf", CLIENT, Bytes::new()).await;
+        let result = print_pdf(&printer_at(&fake, vec!["URF"]), "doc.pdf", Bytes::new()).await;
         assert!(matches!(result, Err(PrintError::UnsupportedFormat)));
         assert!(fake.print_jobs().is_empty());
     }
