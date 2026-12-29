@@ -8,6 +8,8 @@ use std::time::Duration;
 use bytes::Bytes;
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
+use gpui_kit::component::alert::Alert as HintAlert;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use inkdrop_core::describe::{Alert, Outcome, describe_job, describe_queue, describe_state};
 use inkdrop_core::view::PrinterView;
@@ -41,6 +43,7 @@ pub struct Wall {
     backend: Backend,
     printers: Vec<PrinterView>,
     tiles: HashMap<String, TileState>,
+    hint_dismissed: bool,
     _updates: Task<()>,
 }
 
@@ -56,7 +59,7 @@ impl Wall {
                 }
             }
         });
-        Wall { backend, printers: Vec::new(), tiles: HashMap::new(), _updates: updates }
+        Wall { backend, printers: Vec::new(), tiles: HashMap::new(), hint_dismissed: false, _updates: updates }
     }
 
     fn set_printers(&mut self, printers: Vec<PrinterView>, cx: &mut Context<Self>) {
@@ -255,15 +258,22 @@ impl Render for Wall {
             return page.child(Self::empty(palette));
         }
         let printers = self.printers.clone();
-        page.child(div().text_size(px(20.0)).font_weight(FontWeight::SEMIBOLD).text_color(palette.heading).child("Drop a PDF on a printer"))
-            .child(
+        page.child(
                 div()
                     .id("tiles")
                     .flex()
                     .flex_wrap()
+                    .content_start()
+                    .flex_1()
                     .gap_4()
                     .overflow_y_scroll()
                     .children(printers.iter().map(|printer| self.tile(printer, palette, cx))),
             )
+            .when(!self.hint_dismissed, |page| {
+                page.child(HintAlert::info("drop-hint", "Drop a PDF on a printer to print.").on_close(cx.listener(|wall, _, _, cx| {
+                    wall.hint_dismissed = true;
+                    cx.notify();
+                })))
+            })
     }
 }
