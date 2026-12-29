@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 
-use inkdrop::discovery::{self, Printer, Registry};
+use inkdrop_core::discovery::{self, Printer, Registry};
 use mdns_sd::{ServiceDaemon, ServiceInfo};
 use support::{Config, FakePrinter};
 use tokio::sync::watch;

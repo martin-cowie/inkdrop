@@ -12,7 +12,7 @@ use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{StatusCode as HttpStatus, header};
 use axum::response::{IntoResponse, Response};
-use inkdrop::notifications::{self as events, Message, Value};
+use inkdrop_core::notifications::{self as events, Message, Value};
 use ipp::parser::IppParser;
 use ipp::prelude::*;
 use ipp::value::{BoundedString, IppTextValue};
@@ -592,8 +592,8 @@ pub fn pdf(pages: &[(f32, f32)]) -> Vec<u8> {
 }
 
 /// Monitor timings short enough for tests.
-pub fn quick_timings() -> inkdrop::status::Timings {
-    inkdrop::status::Timings {
+pub fn quick_timings() -> inkdrop_core::status::Timings {
+    inkdrop_core::status::Timings {
         idle_poll: Duration::from_millis(100),
         busy_poll: Duration::from_millis(50),
         min_gap: Duration::from_millis(10),
@@ -610,7 +610,7 @@ pub const A4: (f32, f32) = (595.0, 842.0);
 /// Log everything, to the test harness's captured output, so that logging
 /// statements in the code under test run (and count towards coverage).
 pub fn init_tracing() {
-    let _ = tracing_subscriber::fmt().with_env_filter("inkdrop=trace").with_test_writer().try_init();
+    let _ = tracing_subscriber::fmt().with_env_filter("inkdrop_core=trace").with_test_writer().try_init();
 }
 
 /// A fresh directory under the system temp dir, removed when dropped.
