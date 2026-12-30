@@ -1,6 +1,8 @@
 //! inkdrop: drag a PDF onto a printer's tile and it prints, via IPP.
 
+mod about;
 mod backend;
+mod menus;
 mod palette;
 mod pdf_check;
 mod wall;
@@ -11,8 +13,6 @@ use tracing_subscriber::EnvFilter;
 
 use crate::backend::Backend;
 use crate::wall::Wall;
-
-actions!(inkdrop, [Quit]);
 
 fn main() {
     tracing_subscriber::fmt()
@@ -41,8 +41,7 @@ fn main() {
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            cx.on_action(|_: &Quit, cx| cx.quit());
-            cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+            menus::install(cx);
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();
@@ -57,7 +56,7 @@ fn main() {
                     cx,
                 ))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("inkdrop".into()),
+                    title: Some("Inkdrop".into()),
                     ..TitlebarOptions::default()
                 }),
                 ..WindowOptions::default()
