@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// The pdfium-binaries release to use; see its `chromium/<build>` release tags.
-const PDFIUM_BUILD: &str = "8057";
+const PDFIUM_BUILD: &str = "8179";
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
