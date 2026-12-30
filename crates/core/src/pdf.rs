@@ -1,6 +1,8 @@
-//! Rasterises PDF pages with PDFium, loaded at runtime from the library
-//! `build.rs` downloaded, `PDFIUM_DYNAMIC_LIB_PATH`, or a system-wide install.
+//! Rasterises PDF pages with PDFium, loaded at runtime from
+//! `PDFIUM_DYNAMIC_LIB_PATH`, the app bundle, the directory `build.rs`
+//! downloaded it to, or a system-wide install.
 
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use pdfium_render::prelude::*;
@@ -46,13 +48,12 @@ fn pdfium() -> &'static Pdfium {
         .expect("ensure_available() caches the instance")
 }
 
-fn bind_pdfium_at(library: Option<std::path::PathBuf>) -> Result<Pdfium, PdfiumError> {
-    let bindings = match library {
-        Some(path) => {
-            Pdfium::bind_to_library(path).or_else(|_| Pdfium::bind_to_system_library())?
-        }
-        None => Pdfium::bind_to_system_library()?,
-    };
+/// Binds the first of `candidates` that loads, or else a system-wide install.
+fn bind_first(candidates: &[PathBuf]) -> Result<Pdfium, PdfiumError> {
+    let bindings = candidates
+        .iter()
+        .find_map(|library| Pdfium::bind_to_library(library).ok())
+        .map_or_else(Pdfium::bind_to_system_library, Ok)?;
     Ok(Pdfium::new(bindings))
 }
 
@@ -63,31 +64,58 @@ fn bind_pdfium_at(library: Option<std::path::PathBuf>) -> Result<Pdfium, PdfiumE
 /// # Errors
 ///
 /// [`PdfiumError`] if the library can't be loaded from
-/// `PDFIUM_DYNAMIC_LIB_PATH`, the directory `build.rs` downloaded it to, or a
-/// system-wide install.
+/// `PDFIUM_DYNAMIC_LIB_PATH`, the app bundle, the directory `build.rs`
+/// downloaded it to, or a system-wide install.
 pub fn ensure_available() -> Result<(), PdfiumError> {
     let _guard = BINDING.lock().unwrap_or_else(PoisonError::into_inner);
     if INSTANCE.get().is_none() {
-        let _ = INSTANCE.set(bind_pdfium_at(pdfium_library_path())?);
+        let _ = INSTANCE.set(bind_first(&pdfium_library_candidates())?);
     }
     Ok(())
 }
 
-fn pdfium_library_path() -> Option<std::path::PathBuf> {
-    library_path(
+fn pdfium_library_candidates() -> Vec<PathBuf> {
+    library_candidates(
         std::env::var("PDFIUM_DYNAMIC_LIB_PATH").ok(),
+        std::env::current_exe().ok().as_deref(),
         option_env!("INKDROP_PDFIUM_LIB_DIR"),
     )
 }
 
-/// The library in `configured` (`PDFIUM_DYNAMIC_LIB_PATH`) if set, otherwise
-/// in `downloaded`, the directory `build.rs` downloaded PDFium to.
-fn library_path(
+/// Where to look for the PDFium library, best first. A `configured` directory
+/// (`PDFIUM_DYNAMIC_LIB_PATH`) is the only one, so that a mistake in it is not
+/// hidden by another copy. Otherwise: the `Frameworks` directory of the app
+/// bundle holding `executable`, then `downloaded`, where `build.rs` put it.
+fn library_candidates(
     configured: Option<String>,
+    executable: Option<&Path>,
     downloaded: Option<&str>,
-) -> Option<std::path::PathBuf> {
-    let dir = configured.or_else(|| downloaded.map(str::to_owned))?;
-    Some(Pdfium::pdfium_platform_library_name_at_path(&dir))
+) -> Vec<PathBuf> {
+    let dirs = match configured {
+        Some(dir) => vec![dir],
+        None => {
+            let bundled = executable
+                .and_then(bundle_frameworks)
+                .and_then(|dir| dir.to_str().map(str::to_owned));
+            bundled
+                .into_iter()
+                .chain(downloaded.map(str::to_owned))
+                .collect()
+        }
+    };
+    dirs.into_iter()
+        .map(|dir| Pdfium::pdfium_platform_library_name_at_path(&dir))
+        .collect()
+}
+
+/// `Contents/Frameworks` of the macOS app bundle whose `Contents/MacOS` holds
+/// `executable`, if it is in one.
+fn bundle_frameworks(executable: &Path) -> Option<PathBuf> {
+    let contents = executable
+        .parent()
+        .filter(|dir| dir.ends_with("Contents/MacOS"))?
+        .parent()?;
+    Some(contents.join("Frameworks"))
 }
 
 /// Render every page of `pdf_bytes` to an RGB8 bitmap at `dpi` dots per inch,
@@ -152,21 +180,43 @@ mod tests {
     use super::*;
     use crate::test_support::{self, A4};
 
+    fn library_in(dir: &str) -> PathBuf {
+        Pdfium::pdfium_platform_library_name_at_path(dir)
+    }
+
+    const BUNDLED: &str = "/Applications/Inkdrop.app/Contents/MacOS/Inkdrop";
+
     #[test]
-    fn library_path_prefers_the_configured_directory() {
-        let configured = library_path(Some("/opt/pdfium".to_owned()), Some("/downloaded"));
+    fn pdfium_is_sought_in_the_bundle_then_the_download_directory() {
+        let candidates = library_candidates(None, Some(Path::new(BUNDLED)), Some("/downloaded"));
+
         assert_eq!(
-            configured,
-            Some(Pdfium::pdfium_platform_library_name_at_path("/opt/pdfium"))
+            candidates,
+            [
+                library_in("/Applications/Inkdrop.app/Contents/Frameworks"),
+                library_in("/downloaded"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_configured_directory_replaces_the_bundled_and_downloaded_ones() {
+        let candidates = library_candidates(
+            Some("/opt/pdfium".to_owned()),
+            Some(Path::new(BUNDLED)),
+            Some("/downloaded"),
         );
 
-        let downloaded = library_path(None, Some("/downloaded"));
-        assert_eq!(
-            downloaded,
-            Some(Pdfium::pdfium_platform_library_name_at_path("/downloaded"))
-        );
+        assert_eq!(candidates, [library_in("/opt/pdfium")]);
+    }
 
-        assert_eq!(library_path(None, None), None);
+    #[test]
+    fn an_executable_outside_an_app_bundle_has_no_bundled_pdfium() {
+        let candidates =
+            library_candidates(None, Some(Path::new("/target/debug/Inkdrop")), Some("/d"));
+
+        assert_eq!(candidates, [library_in("/d")]);
+        assert!(library_candidates(None, None, None).is_empty());
     }
 
     #[test]
@@ -208,13 +258,13 @@ mod tests {
         }
 
         // Falls back to a system-wide PDFium, which the test machines lack.
-        let missing = Some(std::path::PathBuf::from("/nonexistent/libpdfium.so"));
+        let missing = [PathBuf::from("/nonexistent/libpdfium.so")];
         assert!(matches!(
-            bind_pdfium_at(missing),
+            bind_first(&missing),
             Err(PdfiumError::LoadLibraryError(_))
         ));
         assert!(matches!(
-            bind_pdfium_at(None),
+            bind_first(&[]),
             Err(PdfiumError::LoadLibraryError(_))
         ));
     }

@@ -315,7 +315,7 @@ impl Wall {
             .gap_4()
             .child(div().text_size(px(128.0)).child("🤔"))
             .child(div().text_size(px(16.0)).child(
-                "No printers that handle supported formats have been found on the network yet.",
+                "Searching for supported printers.",
             ))
             .text_color(palette.text)
     }

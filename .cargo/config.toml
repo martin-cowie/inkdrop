@@ -1,0 +1,3 @@
+[alias]
+# Builds target/release/Inkdrop.app. Needs cargo-packager installed.
+app = "packager --release -p inkdrop"

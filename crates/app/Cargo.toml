@@ -21,3 +21,20 @@ raw-window-handle = "0.6"
 [[bin]]
 name = "Inkdrop"
 path = "src/main.rs"
+
+# `cargo app` builds Inkdrop.app; see the README.
+# The PDFium paths are for Apple silicon, the only target packaged so far.
+[package.metadata.packager]
+product-name = "Inkdrop"
+identifier = "io.github.martin-cowie.inkdrop"
+before-packaging-command = "cargo build --release -p inkdrop"
+formats = ["app"]
+icons = ["../../assets/icon.icns"]
+resources = [
+    { src = "../core/native/pdfium/mac-arm64/LICENSE", target = "pdfium/LICENSE" },
+    { src = "../core/native/pdfium/mac-arm64/licenses/*", target = "pdfium/licenses" },
+]
+
+[package.metadata.packager.macos]
+frameworks = ["../core/native/pdfium/mac-arm64/lib/libpdfium.dylib"]
+info-plist-path = "Info.plist"

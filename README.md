@@ -43,9 +43,22 @@ cargo run
 ```
 
 The first build downloads PDFium into `crates/core/native/` (git-ignored).
-Packaging it with the app is tracked in
-[#8](https://github.com/martin-cowie/inkdrop/issues/8); until then the app runs
-from `cargo run`, or with `PDFIUM_DYNAMIC_LIB_PATH` naming PDFium's directory.
+`PDFIUM_DYNAMIC_LIB_PATH` names a different directory to load it from.
+
+### Inkdrop.app
+
+On an Apple silicon Mac, this builds `target/release/Inkdrop.app`, with PDFium
+and its licences inside:
+
+```sh
+cargo install cargo-packager --locked   # once
+cargo app
+```
+
+The app is unsigned
+([#14](https://github.com/martin-cowie/inkdrop/issues/14)), so it is only
+suitable for your own Macs. Build it without `PDFIUM_DYNAMIC_LIB_PATH` set, or
+there may be no PDFium to copy in.
 
 To list printers that mDNS can't find — such as the [simulated
 printer](#simulated-printer) — set `INKDROP_PRINTERS` to a comma-separated list

@@ -3,10 +3,11 @@ members = ["crates/core", "crates/app"]
 default-members = ["crates/app"]
 resolver = "3"
 
-# Release builds favour a small executable. Panics still unwind (no
-# `panic = "abort"`), so a panic in one task doesn't kill the app.
+# Release builds are as small as possible. With `panic = "abort"`, a panic in
+# any task ends the whole app.
 [profile.release]
-opt-level = 3
+opt-level = "z"
 lto = "fat"
 codegen-units = 1
 strip = true
+panic = "abort"
