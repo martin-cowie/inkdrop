@@ -6,6 +6,7 @@ mod menus;
 mod palette;
 mod pdf_check;
 mod wall;
+mod window_limits;
 
 use gpui_kit::*;
 use inkdrop_core::{pdf, view};
@@ -52,7 +53,7 @@ fn main() {
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                     None,
-                    size(px(920.0), px(640.0)),
+                    size(px(640.0), px(420.0)),
                     cx,
                 ))),
                 titlebar: Some(TitlebarOptions {

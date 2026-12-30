@@ -17,8 +17,15 @@ use inkdrop_core::view::PrinterView;
 use crate::backend::Backend;
 use crate::palette::Palette;
 use crate::pdf_check::{last_was_refused, verdict};
+use crate::window_limits::limit_content_size;
 
 const TILE_WIDTH: f32 = 260.0;
+const TILE_HEIGHT: f32 = 292.0;
+const TILE_GAP: f32 = 16.0;
+const PAGE_PADDING: f32 = 24.0;
+const HINT_HEIGHT: f32 = 42.0;
+const MAX_COLUMNS: usize = 4;
+const SCREEN_SHARE: f32 = 0.9;
 const SENT_LINGER: Duration = Duration::from_secs(3);
 const FINISHED_LINGER: Duration = Duration::from_secs(5);
 const REFUSED_LINGER: Duration = Duration::from_millis(1300);
@@ -44,6 +51,8 @@ pub struct Wall {
     printers: Vec<PrinterView>,
     tiles: HashMap<String, TileState>,
     hint_dismissed: bool,
+    fitted_for: usize,
+    content_limit: Option<Size<Pixels>>,
     _updates: Task<()>,
 }
 
@@ -73,6 +82,8 @@ impl Wall {
             printers: Vec::new(),
             tiles: HashMap::new(),
             hint_dismissed: false,
+            fitted_for: 0,
+            content_limit: None,
             _updates: updates,
         }
     }
@@ -239,6 +250,7 @@ impl Wall {
             .items_center()
             .gap_1()
             .w(px(TILE_WIDTH))
+            .h(px(TILE_HEIGHT))
             .p_4()
             .rounded(px(16.0))
             .border_2()
@@ -294,6 +306,7 @@ impl Wall {
 
     fn empty(palette: Palette) -> impl IntoElement {
         div()
+            .p_6()
             .flex()
             .flex_col()
             .flex_1()
@@ -356,6 +369,53 @@ fn refusal_cursor() -> impl IntoElement {
     .size_full()
 }
 
+/// The smallest content size that shows `tiles` tiles, in at most
+/// [`MAX_COLUMNS`] columns, with the hint banner beneath them if `hinting`.
+fn size_to_fit(tiles: usize, hinting: bool) -> Size<Pixels> {
+    let columns = tiles.clamp(1, MAX_COLUMNS) as f32;
+    let rows = tiles.div_ceil(MAX_COLUMNS).max(1) as f32;
+    let width = 2.0 * PAGE_PADDING + columns * TILE_WIDTH + (columns - 1.0) * TILE_GAP;
+    let height = 2.0 * PAGE_PADDING
+        + rows * TILE_HEIGHT
+        + (rows - 1.0) * TILE_GAP
+        + if hinting { HINT_HEIGHT } else { 0.0 };
+    size(px(width), px(height))
+}
+
+impl Wall {
+    /// Stops the window being made larger than its tiles (and hint) need.
+    fn limit_window(&mut self, window: &mut Window) {
+        let limit = size_to_fit(self.printers.len(), !self.hint_dismissed);
+        if self.content_limit != Some(limit) {
+            limit_content_size(window, limit);
+            self.content_limit = Some(limit);
+        }
+    }
+
+    /// Grows the window to show every tile, whenever there are more printers
+    /// than it has been fitted for. It never shrinks the window, so a window
+    /// the user has made smaller stays as they left it unless more tiles arrive.
+    fn fit_window(&mut self, window: &mut Window, cx: &App) {
+        let count = self.printers.len();
+        if count <= self.fitted_for {
+            return;
+        }
+        self.fitted_for = count;
+        let wanted = size_to_fit(count, !self.hint_dismissed);
+        let fitted = match window.display(cx) {
+            Some(display) => {
+                let screen = display.bounds().size;
+                size(
+                    wanted.width.min(screen.width * SCREEN_SHARE),
+                    wanted.height.min(screen.height * SCREEN_SHARE),
+                )
+            }
+            None => wanted,
+        };
+        window.resize(fitted);
+    }
+}
+
 impl Render for Wall {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = Palette::for_appearance(window.appearance());
@@ -363,14 +423,14 @@ impl Render for Wall {
             .flex()
             .flex_col()
             .size_full()
-            .p_6()
-            .gap_4()
             .bg(palette.background)
             .text_color(palette.text);
 
         if self.printers.is_empty() {
             return page.child(Self::empty(palette));
         }
+        self.limit_window(window);
+        self.fit_window(window, cx);
         let printers = self.printers.clone();
         page.child(
             div()
@@ -379,6 +439,7 @@ impl Render for Wall {
                 .flex_wrap()
                 .content_start()
                 .flex_1()
+                .p_6()
                 .gap_4()
                 .overflow_y_scroll()
                 .children(
@@ -389,12 +450,13 @@ impl Render for Wall {
         )
         .when(!self.hint_dismissed, |page| {
             page.child(
-                HintAlert::info("drop-hint", "Drop a PDF on a printer to print.").on_close(
-                    cx.listener(|wall, _, _, cx| {
+                HintAlert::info("drop-hint", "Drop a PDF on a printer to print.")
+                    .banner()
+                    .border_0()
+                    .on_close(cx.listener(|wall, _, _, cx| {
                         wall.hint_dismissed = true;
                         cx.notify();
-                    }),
-                ),
+                    })),
             )
         })
     }
