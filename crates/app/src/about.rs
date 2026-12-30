@@ -6,7 +6,8 @@ use gpui_kit::*;
 
 use crate::palette::Palette;
 
-const LOGO: &[u8] = include_bytes!("../../../assets/logo.png");
+const LIGHT_LOGO: &[u8] = include_bytes!("../../../assets/logo.png");
+const DARK_LOGO: &[u8] = include_bytes!("../../../assets/logo-dark.png");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const BUILD_DATE: &str = env!("INKDROP_BUILD_DATE");
 const COPYRIGHT: &str = "© 2026 Martin Cowie";
@@ -16,7 +17,8 @@ struct OpenAbout(AnyWindowHandle);
 impl Global for OpenAbout {}
 
 struct About {
-    logo: Arc<Image>,
+    light_logo: Arc<Image>,
+    dark_logo: Arc<Image>,
 }
 
 /// Opens the About window, or brings it to the front if it is already open.
@@ -53,7 +55,8 @@ fn open_or_raise(cx: &mut App) {
     };
     let opened = gpui_kit::open_window(options, cx, |_, cx| {
         cx.new(|_| About {
-            logo: Arc::new(Image::from_bytes(ImageFormat::Png, LOGO.to_vec())),
+            light_logo: png(LIGHT_LOGO),
+            dark_logo: png(DARK_LOGO),
         })
     });
     cx.spawn(async move |cx| match opened.await {
@@ -63,6 +66,20 @@ fn open_or_raise(cx: &mut App) {
         Err(err) => tracing::error!(%err, "cannot open the About window"),
     })
     .detach();
+}
+
+fn png(bytes: &[u8]) -> Arc<Image> {
+    Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec()))
+}
+
+impl About {
+    fn logo(&self, appearance: WindowAppearance) -> Arc<Image> {
+        let result = match appearance {
+            WindowAppearance::Dark | WindowAppearance::VibrantDark => &self.dark_logo,
+            WindowAppearance::Light | WindowAppearance::VibrantLight => &self.light_logo,
+        };
+        result.clone()
+    }
 }
 
 impl Render for About {
@@ -77,7 +94,7 @@ impl Render for About {
             .gap_2()
             .bg(palette.background)
             .text_color(palette.text)
-            .child(img(self.logo.clone()).size(px(128.0)))
+            .child(img(self.logo(window.appearance())).size(px(128.0)))
             .child(
                 div()
                     .text_size(px(22.0))
