@@ -314,9 +314,11 @@ impl Wall {
             .justify_center()
             .gap_4()
             .child(div().text_size(px(128.0)).child("🤔"))
-            .child(div().text_size(px(16.0)).child(
-                "Searching for supported printers.",
-            ))
+            .child(
+                div()
+                    .text_size(px(16.0))
+                    .child("Searching for supported printers."),
+            )
             .text_color(palette.text)
     }
 }

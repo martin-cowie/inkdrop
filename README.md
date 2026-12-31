@@ -231,3 +231,13 @@ To measure coverage of the core library (CI fails below 95%):
 ```sh
 cargo llvm-cov -p inkdrop-core     # needs cargo-llvm-cov; add --html for a report
 ```
+
+## Pre-push checks
+
+Once per clone, enable the pre-push hook, which runs `cargo fmt --check` and
+`cargo clippy --all-targets -- -D warnings` before each push (CI also runs
+`cargo fmt --check`):
+
+```sh
+git config core.hooksPath .githooks
+```

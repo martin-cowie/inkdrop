@@ -61,7 +61,7 @@ fn open_or_raise(cx: &mut App) {
     });
     cx.spawn(async move |cx| match opened.await {
         Ok((window, _)) => {
-            let _ = cx.update(|cx| cx.set_global(OpenAbout(window)));
+            cx.update(|cx| cx.set_global(OpenAbout(window)));
         }
         Err(err) => tracing::error!(%err, "cannot open the About window"),
     })
